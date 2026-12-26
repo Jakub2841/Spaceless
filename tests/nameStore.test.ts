@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { NameStore } from '../src/nameStore';
+import { BatchLog, NameStore } from '../src/nameStore';
 
 function setup(names: Record<string, string> = {}) {
 	const onChange = vi.fn();
@@ -15,7 +15,7 @@ test.each([undefined, null, 'text', 42, [{ displayName: 'A' }]])('starts empty w
 
 test('skips malformed entries and unknown fields', () => {
 	const saved = {
-		'a.md': { displayName: 'A', originalPath: 'x.md' },
+		'a.md': { displayName: 'A', originalPath: 'x.md', bulk: { id: 1, from: 'A' } },
 		'b.md': null,
 		'c.md': 'C',
 		'd.md': { displayName: 1 },
@@ -23,17 +23,21 @@ test('skips malformed entries and unknown fields', () => {
 		'f.md': {},
 	};
 	const onChange = vi.fn();
-	expect(new NameStore(saved, onChange).toJSON()).toEqual({ 'a.md': { displayName: 'A' } });
+	expect(new NameStore(saved, onChange).toJSON()).toEqual({ 'a.md': { displayName: 'A', originalPath: 'x.md' } });
 	expect(onChange).not.toHaveBeenCalled();
 });
 
 test('sets names, reporting only real changes', () => {
 	const { store, onChange } = setup();
 	expect(store.get('My_Note.md')).toBeUndefined();
-	store.set('My_Note.md', 'My Note');
-	store.set('My_Note.md', 'My Note');
+	expect(store.getEntry('My_Note.md')).toBeUndefined();
+	store.set('My_Note.md', 'My Note', 'My Note.md');
+	store.set('My_Note.md', 'My Note', 'My Note.md');
 	expect(store.get('My_Note.md')).toBe('My Note');
 	expect(onChange).toHaveBeenCalledTimes(1);
+	store.set('My_Note.md', 'My Note', 'a/My Note.md');
+	expect(store.getEntry('My_Note.md')).toEqual({ displayName: 'My Note', originalPath: 'a/My Note.md' });
+	expect(onChange).toHaveBeenCalledTimes(2);
 });
 
 test('keeps the name of a file moved to another folder', () => {
@@ -99,7 +103,7 @@ test('does not report calls that change nothing', () => {
 test.each(['__proto__', 'constructor'])('handles an item named %s, also after a JSON round trip', (path) => {
 	const { store } = setup();
 	expect(store.get(path)).toBeUndefined();
-	store.set(path, 'Shown');
+	store.set(path, 'Shown', path);
 	const reloaded = new NameStore(JSON.parse(JSON.stringify(store)), () => {});
 	expect(reloaded.get(path)).toBe('Shown');
 	reloaded.move(path, `a/${path}`);
@@ -107,17 +111,112 @@ test.each(['__proto__', 'constructor'])('handles an item named %s, also after a 
 	expect(reloaded.get(path)).toBeUndefined();
 });
 
-test('remembers bulk renames through moves and a JSON round trip', () => {
-	const { store } = setup({ 'a/x.md': 'X' });
-	expect(store.nextBulkId()).toBe(1);
-	store.set('a/My_Note.md', 'My Note', { id: 1, from: 'My Note' });
+test('keeps the original path through moves and a JSON round trip', () => {
+	const { store } = setup();
+	store.set('a/My_Note.md', 'My Note', 'a/My Note.md');
 	store.move('a', 'b');
 	const reloaded = new NameStore(JSON.parse(JSON.stringify(store)), () => {});
-	expect(reloaded.lastBulkId()).toBe(1);
-	expect(reloaded.toJSON()['b/My_Note.md']).toEqual({ displayName: 'My Note', bulk: { id: 1, from: 'My Note' } });
+	expect(reloaded.entries()).toEqual([['b/My_Note.md', { displayName: 'My Note', originalPath: 'a/My Note.md' }]]);
 });
 
-test('ignores malformed bulk renames but keeps the name', () => {
-	const store = new NameStore({ 'a.md': { displayName: 'A', bulk: { id: '1', from: 'A' } } }, () => {});
-	expect(store.toJSON()).toEqual({ 'a.md': { displayName: 'A' } });
+test.each([
+	['a_b/My_Note.md', 'My Note', 'a_b/My Note.md'],
+	['v1.2_notes.md', 'v1.2 notes', 'v1.2 notes.md'],
+	['a/My_Projects', 'My Projects', 'a/My Projects'],
+	['a/v1.2_notes', 'v1.2 notes', 'a/v1.2 notes'],
+	['a.b/v1.2-notes-1', 'v1.2 Notes', 'a.b/v1.2 Notes'],
+])('works out the original path of %s when it is missing or invalid', (path, displayName, originalPath) => {
+	for (const saved of [{ displayName }, { displayName, originalPath: 1 }, { displayName, originalPath: '' }]) {
+		expect(new NameStore({ [path]: saved }, () => {}).getEntry(path)).toEqual({ displayName, originalPath });
+	}
+});
+
+function setupLog(...batches: Record<string, string>[]) {
+	const onChange = vi.fn();
+	const saved = batches.map((batch) => Object.entries(batch).map(([path, from]) => ({ path, from })));
+	const log = new BatchLog(saved, onChange);
+	const all = () => log.toJSON().map((batch) => Object.fromEntries(batch.map(({ path, from }) => [path, from])));
+	return { log, onChange, all };
+}
+
+test.each([undefined, null, 'text', 42, {}])('starts with an empty log when the saved data is %j', (saved) => {
+	const log = new BatchLog(saved, () => {});
+	expect(log.toJSON()).toEqual([]);
+	expect(log.last()).toEqual([]);
+});
+
+test('skips malformed batches and renames', () => {
+	const good = { path: 'a_b.md', from: 'a b' };
+	const bad = [null, 1, {}, { path: 'c.md' }, { path: 1, from: 'c' }, { path: 'c.md', from: '' }];
+	const onChange = vi.fn();
+	const log = new BatchLog([null, 'x', {}, [good, ...bad], bad], onChange);
+	expect(log.toJSON()).toEqual([[good]]);
+	expect(log.last()).toEqual([good]);
+	expect(onChange).not.toHaveBeenCalled();
+});
+
+test('logs batches in order, also after a JSON round trip', () => {
+	const { log, onChange } = setupLog();
+	log.add('x_y.md', 'x y');
+	log.start();
+	log.start();
+	log.add('a_b/c_d.md', 'c d');
+	log.add('a_b', 'a b');
+	log.start();
+	expect(onChange).toHaveBeenCalledTimes(3);
+	const second = [{ path: 'a_b/c_d.md', from: 'c d' }, { path: 'a_b', from: 'a b' }];
+	expect(log.last()).toEqual(second);
+	const reloaded = new BatchLog(JSON.parse(JSON.stringify(log)), () => {});
+	expect(reloaded.toJSON()).toEqual([[{ path: 'x_y.md', from: 'x y' }], second]);
+});
+
+test('follows a moved folder in all batches', () => {
+	const { log, onChange, all } = setupLog({ 'a/x_y.md': 'x y', 'ab/z.md': 'z' }, { a: 'A', 'a/b/c.md': 'C' });
+	log.move('a', 'n/a', false);
+	expect(all()).toEqual([{ 'n/a/x_y.md': 'x y', 'ab/z.md': 'z' }, { 'n/a': 'A', 'n/a/b/c.md': 'C' }]);
+	expect(onChange).toHaveBeenCalledTimes(1);
+});
+
+test('follows its own renames, but drops what the user renamed', () => {
+	const batches: Record<string, string>[] = [{ a_b: 'a b', 'a_b/x.md': 'X' }, { a_b: 'a  b' }];
+	const own = setupLog(...batches);
+	own.log.move('a_b', 'a-b', true);
+	expect(own.all()).toEqual([{ 'a-b': 'a b', 'a-b/x.md': 'X' }, { 'a-b': 'a  b' }]);
+	const user = setupLog(...batches);
+	user.log.move('a_b', 'other', false);
+	expect(user.all()).toEqual([{ 'other/x.md': 'X' }]);
+	expect(user.onChange).toHaveBeenCalledTimes(1);
+});
+
+test('undoing a second batch on the same file brings back the first', () => {
+	const { log, all } = setupLog({ 'My_Note.md': 'My Note' });
+	log.start();
+	log.move('My_Note.md', 'my-note.md', true);
+	log.add('my-note.md', 'My_Note');
+	expect(log.last()).toEqual([{ path: 'my-note.md', from: 'My_Note' }]);
+
+	log.move('my-note.md', 'My_Note.md', true);
+	log.removeFromLast('My_Note.md');
+	expect(log.last()).toEqual([{ path: 'My_Note.md', from: 'My Note' }]);
+	log.removeFromLast('My_Note.md');
+	expect(all()).toEqual([]);
+});
+
+test('forgets a folder without its contents, and deletes it with them', () => {
+	const { log, all } = setupLog({ a: 'A', 'a/x.md': 'X' }, { a: 'A2', ab: 'AB' });
+	log.forget('a');
+	expect(all()).toEqual([{ 'a/x.md': 'X' }, { ab: 'AB' }]);
+	log.delete('a');
+	expect(all()).toEqual([{ ab: 'AB' }]);
+});
+
+test('does not report log calls that change nothing', () => {
+	const { log, onChange } = setupLog({ 'a.md': 'A' }, { 'b.md': 'B' });
+	log.start();
+	log.move('a.md', 'a.md', false);
+	log.move('c', 'd', true);
+	log.removeFromLast('a.md');
+	log.forget('c');
+	log.delete('c');
+	expect(onChange).not.toHaveBeenCalled();
 });

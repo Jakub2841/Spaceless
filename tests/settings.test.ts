@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import SpacelessPlugin from '../src/main';
-import { NameStore } from '../src/nameStore';
+import { BatchLog, NameStore } from '../src/nameStore';
 import { DEFAULT_SETTINGS, parseFolders, parseSettings, type Settings } from '../src/settings';
 
 // The obsidian package has types only, so give the imports something to load.
@@ -54,15 +54,18 @@ test('reads one trimmed, normalized folder per line', () => {
 	expect(parseFolders('  Templates \r\n\n   \n/Work//Archive/\n')).toEqual(['Templates', 'Work/Archive']);
 });
 
-test('saving writes settings and names, and keeps the rest of data.json', async () => {
-	const names = { 'My_Note.md': { displayName: 'My Note' } };
+test('saving writes settings, names and batches, and keeps the rest of data.json', async () => {
+	const names = { 'My_Note.md': { displayName: 'My Note', originalPath: 'My Note.md' } };
+	const batches = [[{ path: 'My_Note.md', from: 'My Note' }]];
 	const saveData = vi.fn();
 	const plugin = Object.assign(Object.create(SpacelessPlugin.prototype) as object, {
 		loaded: { settings: {}, names: {}, other: 1 },
 		settings: parseSettings({ lowercase: true }),
 		names: new NameStore(names, () => {}),
+		batches: new BatchLog(batches, () => {}),
 		saveData,
 	}) as unknown as SpacelessPlugin;
 	await plugin.saveSettings();
-	expect(saveData).toHaveBeenCalledWith({ settings: { ...DEFAULT_SETTINGS, lowercase: true }, names, other: 1 });
+	const settings = { ...DEFAULT_SETTINGS, lowercase: true };
+	expect(saveData).toHaveBeenCalledWith({ settings, names, batches, other: 1 });
 });

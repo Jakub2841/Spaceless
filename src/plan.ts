@@ -46,6 +46,12 @@ export function planRenames(
 	return plan;
 }
 
+/** So that a folder is renamed after everything inside it. */
+export function deepestFirst(plan: PlannedRename[]): PlannedRename[] {
+	const depth = ({ file }: PlannedRename) => file.path.split('/').length;
+	return [...plan].sort((a, b) => depth(b) - depth(a));
+}
+
 /** Leaves out files whose old name is taken by now. They keep their current name. */
 export function planRestore(files: Pick<PlannedRename, 'file' | 'to' | 'displayName'>[]): PlannedRename[] {
 	const taken = new TakenNames();
@@ -58,6 +64,11 @@ export function planRestore(files: Pick<PlannedRename, 'file' | 'to' | 'displayN
 		plan.push({ file, from, to, displayName, taken: false });
 	}
 	return plan;
+}
+
+/** Whether something else in the same folder has this name right now. */
+export function isTaken(file: TAbstractFile, name: string): boolean {
+	return new TakenNames().has(file, name);
 }
 
 /** The names in use in each folder, including those given out by the plan so far. */

@@ -1,6 +1,6 @@
 import type { TAbstractFile } from 'obsidian';
 import { expect, test, vi } from 'vitest';
-import { baseName, planRenames, planRestore } from '../src/plan';
+import { baseName, deepestFirst, type PlannedRename, planRenames, planRestore } from '../src/plan';
 import { DEFAULT_SETTINGS, type Settings } from '../src/settings';
 
 const { TFile } = vi.hoisted(() => ({
@@ -86,4 +86,10 @@ test('restores old names, except those that are taken by now', () => {
 	const restore = (index: number, to: string) => ({ file: folder.children[index] as TAbstractFile, to, displayName: to });
 	const planned = planRestore([restore(0, 'A B'), restore(1, 'C D'), restore(3, 'E F'), restore(4, 'E F')]);
 	expect(planned.map(({ from, to }) => `${from} -> ${to}`)).toEqual(['A_B -> A B', 'E_F -> E F']);
+});
+
+test('puts everything inside a folder before the folder', () => {
+	const plan = ['A B', 'A B/C D', 'A B/C D/E F.md', 'G H.md'].map((path) => ({ file: { path } }) as PlannedRename);
+	expect(deepestFirst(plan).map(({ file }) => file.path)).toEqual(['A B/C D/E F.md', 'A B/C D', 'A B', 'G H.md']);
+	expect(plan[0]?.file.path).toBe('A B');
 });

@@ -8,7 +8,7 @@ export interface TakenAnswer {
 	remember: boolean;
 }
 
-/** Asks whether to rename a file with a number, because its new name is taken. */
+/** Asks whether to rename a file with a suffix, because its new name is taken. */
 export class TakenModal extends Modal {
 	private answer: TakenAnswer = { rename: false, forAll: false, remember: false };
 	private remember = false;
@@ -32,7 +32,8 @@ export class TakenModal extends Modal {
 	onOpen(): void {
 		const { contentEl } = this;
 		this.setTitle('This name is already taken');
-		contentEl.createEl('p', { text: `Rename "${this.oldName}" to "${this.newName}" instead?` });
+		contentEl.createEl('p', { text: 'Rename it with a suffix instead?' });
+		contentEl.createEl('p', { text: `${this.oldName} → ${this.newName}` });
 		const label = contentEl.createEl('label');
 		const checkbox = label.createEl('input', { type: 'checkbox' });
 		checkbox.addEventListener('change', () => (this.remember = checkbox.checked));
