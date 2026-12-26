@@ -7,8 +7,8 @@
 	"license": "MIT",
 	"type": "module",
 	"scripts": {
-		"dev": "node esbuild.config.mjs",
-		"build": "npm run typecheck && node esbuild.config.mjs production",
+		"dev": "node --env-file-if-exists=.env esbuild.config.mjs",
+		"build": "npm run typecheck && node --env-file-if-exists=.env esbuild.config.mjs production",
 		"typecheck": "tsc --noEmit",
 		"lint": "eslint .",
 		"test": "vitest run"
