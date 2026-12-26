@@ -1,7 +1,30 @@
+import type { Settings } from './settings';
+
 /**
  * Turns the name a user typed into the name used on disk. Expects a file name
  * without its extension, or a folder name.
  */
-export function toDiskName(name: string): string {
-	return name.trim().replace(/\s+/g, '_');
+export function toDiskName(name: string, { namingStyle }: Pick<Settings, 'namingStyle'>): string {
+	// Names without spaces are left alone, so converting a result again changes nothing.
+	if (!/\s/.test(name)) return name;
+
+	// Kebab-case also splits on hyphens, so that "A - B" doesn't become "a---b".
+	const separators = namingStyle === 'kebab-case' ? /[\s-]+/ : /\s+/;
+	const words = name.split(separators).filter((word) => word !== '');
+	// A name made only of separators would become empty.
+	return joinWords(words, namingStyle) || name;
+}
+
+function joinWords(words: string[], namingStyle: Settings['namingStyle']): string {
+	switch (namingStyle) {
+		case 'underscores':
+			return words.join('_');
+		case 'kebab-case':
+			return words.join('-').toLowerCase();
+		case 'camelCase':
+			return words
+				.map((word) => word.toLowerCase())
+				.map((word, index) => (index === 0 ? word : word.charAt(0).toUpperCase() + word.slice(1)))
+				.join('');
+	}
 }

@@ -14,5 +14,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Conversion of names with spaces to names with underscores. Not used to rename files yet.
 - A store that remembers the display names of files and folders. Not used by the plugin yet.
 - Settings page. The settings are saved but don't change any behaviour yet.
+- Kebab-case and camelCase naming styles in the name conversion.
 
 [Unreleased]: https://github.com/Jakub2841/Spaceless/commits/develop
