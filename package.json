@@ -1,0 +1,26 @@
+{
+	"name": "spaceless",
+	"version": "0.0.1",
+	"private": true,
+	"description": "Obsidian plugin that keeps file and folder names CLI-friendly on disk while still showing them with spaces.",
+	"author": "MadeByJakub (https://madebyjakub.dev)",
+	"license": "MIT",
+	"type": "module",
+	"scripts": {
+		"dev": "node esbuild.config.mjs",
+		"build": "npm run typecheck && node esbuild.config.mjs production",
+		"typecheck": "tsc --noEmit",
+		"lint": "eslint .",
+		"test": "vitest run"
+	},
+	"devDependencies": {
+		"esbuild": "^0.28.2",
+		"eslint": "^9.39.5",
+		"eslint-plugin-obsidianmd": "^0.6.0",
+		"globals": "^17.15.1",
+		"obsidian": "^1.16.0",
+		"typescript": "~6.0",
+		"typescript-eslint": "^8.77.0",
+		"vitest": "^5.1.2"
+	}
+}
