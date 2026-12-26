@@ -106,3 +106,18 @@ test.each(['__proto__', 'constructor'])('handles an item named %s, also after a 
 	expect(reloaded.get(`a/${path}`)).toBe('Shown');
 	expect(reloaded.get(path)).toBeUndefined();
 });
+
+test('remembers bulk renames through moves and a JSON round trip', () => {
+	const { store } = setup({ 'a/x.md': 'X' });
+	expect(store.nextBulkId()).toBe(1);
+	store.set('a/My_Note.md', 'My Note', { id: 1, from: 'My Note' });
+	store.move('a', 'b');
+	const reloaded = new NameStore(JSON.parse(JSON.stringify(store)), () => {});
+	expect(reloaded.lastBulkId()).toBe(1);
+	expect(reloaded.toJSON()['b/My_Note.md']).toEqual({ displayName: 'My Note', bulk: { id: 1, from: 'My Note' } });
+});
+
+test('ignores malformed bulk renames but keeps the name', () => {
+	const store = new NameStore({ 'a.md': { displayName: 'A', bulk: { id: '1', from: 'A' } } }, () => {});
+	expect(store.toJSON()).toEqual({ 'a.md': { displayName: 'A' } });
+});

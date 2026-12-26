@@ -1,6 +1,6 @@
 import type { TAbstractFile } from 'obsidian';
 import { expect, test, vi } from 'vitest';
-import { baseName, planRenames } from '../src/plan';
+import { baseName, planRenames, planRestore } from '../src/plan';
 import { DEFAULT_SETTINGS, type Settings } from '../src/settings';
 
 const { TFile } = vi.hoisted(() => ({
@@ -78,4 +78,12 @@ test('leaves excluded folders and everything in them alone', () => {
 
 test('skips the vault itself', () => {
 	expect(planRenames([{ name: 'My Vault', parent: null } as TAbstractFile], baseName, DEFAULT_SETTINGS)).toEqual([]);
+});
+
+test('restores old names, except those that are taken by now', () => {
+	const folder = { children: [] as unknown[] };
+	folder.children = ['A_B.md', 'C_D.md', 'c d.md', 'E_F.md', 'E_F_1.md'].map((name) => new TFile(name, folder));
+	const restore = (index: number, to: string) => ({ file: folder.children[index] as TAbstractFile, to, displayName: to });
+	const planned = planRestore([restore(0, 'A B'), restore(1, 'C D'), restore(3, 'E F'), restore(4, 'E F')]);
+	expect(planned.map(({ from, to }) => `${from} -> ${to}`)).toEqual(['A_B -> A B', 'E_F -> E F']);
 });

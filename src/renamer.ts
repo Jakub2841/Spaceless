@@ -1,6 +1,7 @@
 import { debounce, type FileManager, MarkdownView, normalizePath, Notice, type TAbstractFile } from 'obsidian';
 import type SpacelessPlugin from './main';
-import { baseName, isWithin, type PlannedRename, planRenames } from './plan';
+import type { NameEntry } from './nameStore';
+import { baseName, isWithin, type PlannedRename, planRenames, planRestore } from './plan';
 import { PreviewModal } from './previewModal';
 import { TakenModal } from './takenModal';
 
@@ -9,6 +10,8 @@ const DELAY_MS = 500;
 
 /** Places where Obsidian lets the user type a new name. */
 const TITLE_EDITORS = '.inline-title, .view-header-title, .is-being-renamed *';
+
+const LINKS_TEXT = 'Links are updated too. If Obsidian asks about that, let it, or the links will break.';
 
 /** Renames files and folders on disk, and keeps the display names up to date. */
 export class Renamer {
@@ -58,7 +61,10 @@ export class Renamer {
 		}
 		if (this.current?.item.file === file) {
 			const { item, bulkId } = this.current;
-			names.set(file.path, item.displayName, bulkId === undefined ? undefined : { id: bulkId, from: item.from });
+			// A restored file has its original name on disk again, so there is nothing to remember.
+			if (item.displayName !== item.to) {
+				names.set(file.path, item.displayName, bulkId === undefined ? undefined : { id: bulkId, from: item.from });
+			}
 		} else if (oldPath.slice(oldPath.lastIndexOf('/') + 1) !== file.name) {
 			// Moving a file, or renaming its folder, is no reason to rename the file.
 			this.add(file);
@@ -100,13 +106,49 @@ export class Renamer {
 
 		const confirmed = await new PreviewModal(app, {
 			title: 'Rename existing files and folders',
-			description: `${plan.length} files and folders will be renamed.${keptText} Links are updated too. If Obsidian asks about that, let it, or the links will break.`,
+			description: `${plan.length} files and folders will be renamed.${keptText} ${LINKS_TEXT}`,
 			confirmText: 'Rename',
 			plan,
 			getNote: ({ taken }) =>
 				taken ? `name is taken${settings.onCollision === 'ask' ? ', you will be asked' : ''}` : '',
 		}).confirm();
 		if (confirmed) await this.runBulk(async () => this.rename(await this.resolveTaken(plan), names.nextBulkId()));
+	}
+
+	/** Undoes the last bulk rename. Running it again undoes the one before it. */
+	async undoLastBulk(): Promise<void> {
+		const last = this.plugin.names.lastBulkId();
+		await this.restore('Undo last bulk rename', ({ bulk }) => (last > 0 && bulk?.id === last ? bulk.from : null));
+	}
+
+	/** Gives everything Spaceless renamed its original name back. */
+	async restoreAll(): Promise<void> {
+		await this.restore('Restore all original names', ({ displayName }) => displayName);
+	}
+
+	/** `getOldName` returns null for files to leave alone. */
+	private async restore(title: string, getOldName: (entry: NameEntry) => string | null): Promise<void> {
+		const { app, names } = this.plugin;
+		const files = names.entries().flatMap(([path, entry]) => {
+			const file = app.vault.getAbstractFileByPath(path);
+			const to = getOldName(entry);
+			return file && to !== null ? [{ file, to, displayName: entry.displayName }] : [];
+		});
+		const plan = planRestore(files);
+		const kept = files.length - plan.length;
+		const keptText = kept > 0 ? ` ${kept} more will keep their name, because the old name is taken.` : '';
+		if (plan.length === 0) {
+			new Notice(`Spaceless found nothing to restore.${keptText}`);
+			return;
+		}
+
+		const confirmed = await new PreviewModal(app, {
+			title,
+			description: `${plan.length} files and folders will get their old name back.${keptText} ${LINKS_TEXT}`,
+			confirmText: 'Restore',
+			plan,
+		}).confirm();
+		if (confirmed) await this.runBulk(() => this.rename(plan));
 	}
 
 	/** Keeps bulk and automatic renames from running at the same time. */

@@ -25,7 +25,7 @@ export function planRenames(
 	getDisplayName: (file: TAbstractFile) => string,
 	settings: Settings,
 ): PlannedRename[] {
-	const namesByFolder = new Map<TFolder, Set<string>>();
+	const taken = new TakenNames();
 	const plan: PlannedRename[] = [];
 	for (const file of files) {
 		// Only the vault itself has no parent.
@@ -37,22 +37,52 @@ export function planRenames(
 		// "(.a)" can become ".a", which Obsidian would hide.
 		if (wanted.startsWith('.') && !from.startsWith('.')) continue;
 
-		// Lowercase, because Windows and macOS usually see My_Note and my_note as the same file.
-		const names = namesByFolder.get(file.parent) ?? new Set(file.parent.children.map(({ name }) => name.toLowerCase()));
-		namesByFolder.set(file.parent, names);
-		const ownName = file.name.toLowerCase();
-		const isTaken = (name: string) => {
-			const key = (name + extension).toLowerCase();
-			return key !== ownName && names.has(key);
-		};
-
 		let to = wanted;
-		for (let number = 1; isTaken(to); number++) to = addNumber(wanted, number, settings.namingStyle);
+		for (let number = 1; taken.has(file, to + extension); number++) to = addNumber(wanted, number, settings.namingStyle);
 		if (to === from) continue;
-		names.add((to + extension).toLowerCase());
+		taken.add(file, to + extension);
 		plan.push({ file, from, to, displayName, taken: to !== wanted });
 	}
 	return plan;
+}
+
+/** Leaves out files whose old name is taken by now. They keep their current name. */
+export function planRestore(files: Pick<PlannedRename, 'file' | 'to' | 'displayName'>[]): PlannedRename[] {
+	const taken = new TakenNames();
+	const plan: PlannedRename[] = [];
+	for (const { file, to, displayName } of files) {
+		const from = baseName(file);
+		const name = to + file.name.slice(from.length);
+		if (to === from || taken.has(file, name)) continue;
+		taken.add(file, name);
+		plan.push({ file, from, to, displayName, taken: false });
+	}
+	return plan;
+}
+
+/** The names in use in each folder, including those given out by the plan so far. */
+class TakenNames {
+	private readonly byFolder = new Map<TFolder | null, Set<string>>();
+
+	/** Whether something else in the folder of `file` has this name. */
+	has(file: TAbstractFile, name: string): boolean {
+		const key = name.toLowerCase();
+		return key !== file.name.toLowerCase() && this.namesNextTo(file).has(key);
+	}
+
+	add(file: TAbstractFile, name: string): void {
+		this.namesNextTo(file).add(name.toLowerCase());
+	}
+
+	/** Lowercase, because Windows and macOS usually see My_Note and my_note as the same file. */
+	private namesNextTo({ parent }: TAbstractFile): Set<string> {
+		let names = this.byFolder.get(parent);
+		if (!names) {
+			names = new Set(parent?.children.map(({ name }) => name.toLowerCase()));
+			this.byFolder.set(parent, names);
+		}
+		return names;
+	}
 }
 
 /** Whether the settings allow renaming this file or folder. */
