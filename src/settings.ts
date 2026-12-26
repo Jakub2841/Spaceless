@@ -1,4 +1,5 @@
 import { type App, normalizePath, PluginSettingTab, Setting } from 'obsidian';
+import { redrawNames } from './display';
 import type SpacelessPlugin from './main';
 
 // The options of each dropdown, in the order they are shown.
@@ -27,6 +28,8 @@ export interface Settings {
 	onCollision: keyof typeof ON_COLLISION;
 	/** Normalized vault paths. */
 	excludedFolders: string[];
+	/** Also in names that Spaceless didn't change. Only affects what Obsidian shows. */
+	showSpaces: boolean;
 }
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = {
@@ -36,6 +39,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
 	cliSafe: false,
 	onCollision: 'ask',
 	excludedFolders: [],
+	showSpaces: true,
 };
 
 /** Reads saved settings, using the default for each missing or invalid value. */
@@ -47,6 +51,7 @@ export function parseSettings(saved: unknown): Settings {
 		applyTo: parseOption(APPLY_TO, values.applyTo, DEFAULT_SETTINGS.applyTo),
 		lowercase: typeof values.lowercase === 'boolean' ? values.lowercase : DEFAULT_SETTINGS.lowercase,
 		cliSafe: typeof values.cliSafe === 'boolean' ? values.cliSafe : DEFAULT_SETTINGS.cliSafe,
+		showSpaces: typeof values.showSpaces === 'boolean' ? values.showSpaces : DEFAULT_SETTINGS.showSpaces,
 		onCollision: parseOption(ON_COLLISION, values.onCollision, DEFAULT_SETTINGS.onCollision),
 		// Copied, so that changing one result never changes the defaults.
 		excludedFolders: [...(isStringArray(excludedFolders) ? excludedFolders : DEFAULT_SETTINGS.excludedFolders)],
@@ -151,6 +156,17 @@ export class SpacelessSettingTab extends PluginSettingTab {
 						settings.excludedFolders = parseFolders(value);
 						await plugin.saveSettings();
 					}),
+			);
+
+		new Setting(containerEl)
+			.setName('Show underscores as spaces')
+			.setDesc('Also in names that already had underscores. This only changes what you see in Obsidian.')
+			.addToggle((toggle) =>
+				toggle.setValue(settings.showSpaces).onChange(async (value) => {
+					settings.showSpaces = value;
+					redrawNames(plugin.app);
+					await plugin.saveSettings();
+				}),
 			);
 
 		new Setting(containerEl)

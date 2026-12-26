@@ -9,6 +9,11 @@ export function toDiskName(name: string, options: Pick<Settings, 'namingStyle' |
 	return options.lowercase ? diskName.toLowerCase() : diskName;
 }
 
+/** Shows single underscores between other characters as spaces, so `__init__` stays as it is. */
+export function underscoresToSpaces(name: string): string {
+	return name.replace(/(?<=[^_])_(?=[^_])/g, ' ');
+}
+
 function replaceCharacters(name: string, { namingStyle, cliSafe }: Pick<Settings, 'namingStyle' | 'cliSafe'>): string {
 	// Apostrophes are removed instead of split on, so that "Don't" stays one word.
 	const cleaned = cliSafe ? name.replace(/['’]/g, '').replace(/[()&#!]/g, ' ') : name;
