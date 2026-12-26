@@ -1,25 +1,49 @@
 import { Plugin } from 'obsidian';
-import { showSpacesInExplorer, showSpacesInGraph } from './display';
+import {
+	type GetDisplayName,
+	redrawNames,
+	showSpacesInExplorer,
+	showSpacesInGraph,
+	showSpacesInTabs,
+	showSpacesInTitles,
+} from './display';
+import { NameStore } from './nameStore';
+import { Renamer } from './renamer';
 import { parseSettings, type Settings, SpacelessSettingTab } from './settings';
-
-/** data.json. The display names live next to the settings. */
-type SavedData = Record<string, unknown> | null;
 
 export default class SpacelessPlugin extends Plugin {
 	settings!: Settings;
+	names!: NameStore;
+	/** data.json as it was loaded, so that keys we don't know are kept. */
+	private loaded: Record<string, unknown> | null = null;
 
 	async onload() {
-		const data = (await this.loadData()) as SavedData;
-		this.settings = parseSettings(data?.settings);
+		this.loaded = (await this.loadData()) as Record<string, unknown> | null;
+		this.settings = parseSettings(this.loaded?.settings);
+		this.names = new NameStore(this.loaded?.names, () => {
+			void this.saveSettings();
+			// Obsidian redraws a renamed file before its new name is stored.
+			redrawNames(this.app);
+		});
 		this.addSettingTab(new SpacelessSettingTab(this.app, this));
 
-		showSpacesInExplorer(this);
-		showSpacesInGraph(this);
+		showSpacesInExplorer(this, this.getDisplayName);
+		showSpacesInGraph(this, this.getDisplayName);
+		showSpacesInTabs(this, this.getDisplayName);
+		showSpacesInTitles(this, this.getDisplayName);
+		new Renamer(this).start();
 	}
 
+	/** Always writes settings and names together, so that neither overwrites the other. */
 	async saveSettings() {
-		// Read again, so that everything else in the file is kept.
-		const data = (await this.loadData()) as SavedData;
-		await this.saveData({ ...data, settings: this.settings });
+		await this.saveData({ ...this.loaded, settings: this.settings, names: this.names.toJSON() });
 	}
+
+	private readonly getDisplayName: GetDisplayName = (path, name) => {
+		const displayName = this.names.get(path);
+		if (displayName === undefined) return name;
+		// The graph shows attachments with their extension.
+		const file = this.app.vault.getFileByPath(path);
+		return file && name === file.name ? `${displayName}.${file.extension}` : displayName;
+	};
 }

@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import SpacelessPlugin from '../src/main';
+import { NameStore } from '../src/nameStore';
 import { DEFAULT_SETTINGS, parseFolders, parseSettings, type Settings } from '../src/settings';
 
 // The obsidian package has types only, so give the imports something to load.
@@ -51,16 +52,15 @@ test('reads one trimmed, normalized folder per line', () => {
 	expect(parseFolders('  Templates \r\n\n   \n/Work//Archive/\n')).toEqual(['Templates', 'Work/Archive']);
 });
 
-test('saving settings keeps the rest of data.json', async () => {
+test('saving writes settings and names, and keeps the rest of data.json', async () => {
+	const names = { 'My_Note.md': { displayName: 'My Note' } };
 	const saveData = vi.fn();
-	const plugin = Object.assign(Object.create(SpacelessPlugin.prototype) as SpacelessPlugin, {
+	const plugin = Object.assign(Object.create(SpacelessPlugin.prototype) as object, {
+		loaded: { settings: {}, names: {}, other: 1 },
 		settings: parseSettings({ lowercase: true }),
-		loadData: () => Promise.resolve({ settings: {}, names: { 'My_Note.md': 'My Note' } }),
+		names: new NameStore(names, () => {}),
 		saveData,
-	});
+	}) as unknown as SpacelessPlugin;
 	await plugin.saveSettings();
-	expect(saveData).toHaveBeenCalledWith({
-		settings: { ...DEFAULT_SETTINGS, lowercase: true },
-		names: { 'My_Note.md': 'My Note' },
-	});
+	expect(saveData).toHaveBeenCalledWith({ settings: { ...DEFAULT_SETTINGS, lowercase: true }, names, other: 1 });
 });
