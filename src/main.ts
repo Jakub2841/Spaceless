@@ -14,6 +14,7 @@ import { parseSettings, type Settings, SpacelessSettingTab } from './settings';
 export default class SpacelessPlugin extends Plugin {
 	settings!: Settings;
 	names!: NameStore;
+	renamer!: Renamer;
 	/** data.json as it was loaded, so that keys we don't know are kept. */
 	private loaded: Record<string, unknown> | null = null;
 
@@ -34,7 +35,13 @@ export default class SpacelessPlugin extends Plugin {
 		showSpacesInGraph(this, this.getDisplayName);
 		showSpacesInTabs(this, this.getDisplayName);
 		showSpacesInTitles(this, this.getDisplayName);
-		new Renamer(this).start();
+		this.renamer = new Renamer(this);
+		this.renamer.start();
+		this.addCommand({
+			id: 'rename-existing',
+			name: 'Rename existing files and folders',
+			callback: () => void this.renamer.renameExisting(),
+		});
 	}
 
 	/** Always writes settings and names together, so that neither overwrites the other. */
