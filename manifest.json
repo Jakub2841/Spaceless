@@ -1,0 +1,10 @@
+{
+	"id": "spaceless",
+	"name": "Spaceless",
+	"version": "0.0.1",
+	"minAppVersion": "1.8.0",
+	"description": "Keeps file and folder names CLI-friendly on disk while still showing them with spaces.",
+	"author": "MadeByJakub",
+	"authorUrl": "https://madebyjakub.dev",
+	"isDesktopOnly": true
+}
