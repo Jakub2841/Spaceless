@@ -1,6 +1,7 @@
 import { debounce, type FileManager, MarkdownView, normalizePath, Notice, type TAbstractFile } from 'obsidian';
 import type SpacelessPlugin from './main';
 import { baseName, type PlannedRename, planRenames } from './plan';
+import { TakenModal } from './takenModal';
 
 /** Gives other code time to finish with a new file, such as inserting a link to a pasted image. */
 const DELAY_MS = 500;
@@ -67,7 +68,7 @@ export class Renamer {
 		try {
 			const files = [...this.pending];
 			this.pending.clear();
-			await this.rename(this.resolveTaken(planRenames(files, baseName, this.plugin.settings)));
+			await this.rename(await this.resolveTaken(planRenames(files, baseName, this.plugin.settings)));
 		} finally {
 			this.running = false;
 			if (this.pending.size > 0) this.schedule();
@@ -75,12 +76,29 @@ export class Renamer {
 	}
 
 	/** Decides what happens to files whose new name is taken. */
-	private resolveTaken(plan: PlannedRename[]): PlannedRename[] {
-		if (this.plugin.settings.onCollision === 'suffix') return plan;
-		return plan.filter(({ file, taken }) => {
-			if (taken) new Notice(`Spaceless kept "${file.name}", because its new name is taken.`);
-			return !taken;
-		});
+	private async resolveTaken(plan: PlannedRename[]): Promise<PlannedRename[]> {
+		const { plugin } = this;
+		const resolved: PlannedRename[] = [];
+		let yesToAll = false;
+		for (const item of plan) {
+			const { file, from, to, taken } = item;
+			// Read every time, because "Do not show again" changes it.
+			const { onCollision } = plugin.settings;
+			if (!taken || yesToAll || onCollision === 'suffix') {
+				resolved.push(item);
+			} else if (onCollision === 'skip') {
+				new Notice(`Spaceless kept "${file.name}", because its new name is taken.`);
+			} else {
+				const answer = await new TakenModal(plugin.app, file.name, to + file.name.slice(from.length)).ask();
+				if (answer.rename) resolved.push(item);
+				yesToAll = answer.forAll;
+				if (answer.remember) {
+					plugin.settings.onCollision = answer.rename ? 'suffix' : 'skip';
+					await plugin.saveSettings();
+				}
+			}
+		}
+		return resolved;
 	}
 
 	private async rename(plan: PlannedRename[]): Promise<void> {
