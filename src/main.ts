@@ -8,6 +8,7 @@ import {
 	showSpacesInTitles,
 } from './display';
 import { NameStore } from './nameStore';
+import { underscoresToSpaces } from './naming';
 import { Renamer } from './renamer';
 import { parseSettings, type Settings, SpacelessSettingTab } from './settings';
 
@@ -60,10 +61,14 @@ export default class SpacelessPlugin extends Plugin {
 	}
 
 	private readonly getDisplayName: GetDisplayName = (path, name) => {
-		const displayName = this.names.get(path);
-		if (displayName === undefined) return name;
-		// The graph shows attachments with their extension.
-		const file = this.app.vault.getFileByPath(path);
-		return file && name === file.name ? `${displayName}.${file.extension}` : displayName;
+		let shown = this.names.get(path);
+		if (shown === undefined) {
+			shown = name;
+		} else {
+			// The graph shows attachments with their extension.
+			const file = this.app.vault.getFileByPath(path);
+			if (file && name === file.name) shown += `.${file.extension}`;
+		}
+		return this.settings.showSpaces ? underscoresToSpaces(shown) : shown;
 	};
 }

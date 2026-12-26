@@ -24,6 +24,7 @@ test('keeps valid values', () => {
 		cliSafe: true,
 		onCollision: 'suffix',
 		excludedFolders: ['Templates'],
+		showSpaces: false,
 	};
 	expect(parseSettings(saved)).toEqual(saved);
 });

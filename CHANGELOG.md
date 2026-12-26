@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Renaming can be limited to files or folders, and folders can be excluded.
 - Command and settings button to rename all existing files and folders, with a preview of the old and new names.
 - Commands and settings buttons to undo the last bulk rename, or to restore all original names.
+- Underscores are shown as spaces in all names, also when Spaceless didn't rename the file. This can be turned off.
 - Kebab-case and camelCase naming styles.
 - Optional cleanup of ( ) & ' # and !.
 - Optional lowercase names.

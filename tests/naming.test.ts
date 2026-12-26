@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { toDiskName } from '../src/naming';
+import { toDiskName, underscoresToSpaces } from '../src/naming';
 
 const NAMING_STYLES = ['underscores', 'kebab-case', 'camelCase'] as const;
 
@@ -119,4 +119,14 @@ test.each(ALL_OPTIONS)('converting twice changes nothing more: %o', (options) =>
 		expect(once).not.toBe('');
 		expect(toDiskName(once, options)).toBe(once);
 	}
+});
+
+test.each([
+	['My_Note', 'My Note'],
+	['a_b_c', 'a b c'],
+	['My_Image.svg', 'My Image.svg'],
+	['__init__', '__init__'],
+	['_private', '_private'],
+])('shows %s as %s', (name, shown) => {
+	expect(underscoresToSpaces(name)).toBe(shown);
 });
