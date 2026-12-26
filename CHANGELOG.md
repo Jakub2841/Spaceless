@@ -16,5 +16,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Settings page. The settings are saved but don't change any behaviour yet.
 - Kebab-case and camelCase naming styles in the name conversion.
 - Optional cleanup of ( ) & ' # and ! in the name conversion.
+- Optional lowercase names in the name conversion.
 
 [Unreleased]: https://github.com/Jakub2841/Spaceless/commits/develop

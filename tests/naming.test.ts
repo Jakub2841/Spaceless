@@ -14,7 +14,7 @@ test.each([
 	['_My Note', '_My_Note'],
 	['.My Note', '.My_Note'],
 ])('underscores: turns "%s" into "%s"', (name, diskName) => {
-	expect(toDiskName(name, { namingStyle: 'underscores', cliSafe: false })).toBe(diskName);
+	expect(toDiskName(name, { namingStyle: 'underscores', cliSafe: false, lowercase: false })).toBe(diskName);
 });
 
 test.each([
@@ -28,7 +28,7 @@ test.each([
 	// Only separators: kept, because the name must not become empty.
 	['- -', '- -'],
 ])('kebab-case: turns "%s" into "%s"', (name, diskName) => {
-	expect(toDiskName(name, { namingStyle: 'kebab-case', cliSafe: false })).toBe(diskName);
+	expect(toDiskName(name, { namingStyle: 'kebab-case', cliSafe: false, lowercase: false })).toBe(diskName);
 });
 
 test.each([
@@ -40,13 +40,13 @@ test.each([
 	['_My Note', '_myNote'],
 	['.My Note', '.myNote'],
 ])('camelCase: turns "%s" into "%s"', (name, diskName) => {
-	expect(toDiskName(name, { namingStyle: 'camelCase', cliSafe: false })).toBe(diskName);
+	expect(toDiskName(name, { namingStyle: 'camelCase', cliSafe: false, lowercase: false })).toBe(diskName);
 });
 
 describe.each(NAMING_STYLES)('%s', (namingStyle) => {
 	test.each(['MyNote', 'ESPService', 'my_script', '__init__', 'my-self-hosted-app', 'a--b', 'Café'])('leaves "%s" alone', (name) => {
-		expect(toDiskName(name, { namingStyle, cliSafe: false })).toBe(name);
-		expect(toDiskName(name, { namingStyle, cliSafe: true })).toBe(name);
+		expect(toDiskName(name, { namingStyle, cliSafe: false, lowercase: false })).toBe(name);
+		expect(toDiskName(name, { namingStyle, cliSafe: true, lowercase: false })).toBe(name);
 	});
 });
 
@@ -60,14 +60,24 @@ test.each([
 	["(&'#!)", "(&'#!)", "(&'#!)", "(&'#!)"],
 	["'", "'", "'", "'"],
 ])('cliSafe: cleans up "%s"', (name, underscores, kebabCase, camelCase) => {
-	expect(toDiskName(name, { namingStyle: 'underscores', cliSafe: true })).toBe(underscores);
-	expect(toDiskName(name, { namingStyle: 'kebab-case', cliSafe: true })).toBe(kebabCase);
-	expect(toDiskName(name, { namingStyle: 'camelCase', cliSafe: true })).toBe(camelCase);
+	expect(toDiskName(name, { namingStyle: 'underscores', cliSafe: true, lowercase: false })).toBe(underscores);
+	expect(toDiskName(name, { namingStyle: 'kebab-case', cliSafe: true, lowercase: false })).toBe(kebabCase);
+	expect(toDiskName(name, { namingStyle: 'camelCase', cliSafe: true, lowercase: false })).toBe(camelCase);
 });
 
 test('keeps special characters when cliSafe is off', () => {
-	expect(toDiskName("Don't (Q&A) #1!", { namingStyle: 'underscores', cliSafe: false })).toBe("Don't_(Q&A)_#1!");
-	expect(toDiskName('Q&A', { namingStyle: 'kebab-case', cliSafe: false })).toBe('Q&A');
+	expect(toDiskName("Don't (Q&A) #1!", { namingStyle: 'underscores', cliSafe: false, lowercase: false })).toBe("Don't_(Q&A)_#1!");
+	expect(toDiskName('Q&A', { namingStyle: 'kebab-case', cliSafe: false, lowercase: false })).toBe('Q&A');
+});
+
+test.each([
+	['My Note', 'my_note', 'my-note', 'mynote'],
+	['MyNote', 'mynote', 'mynote', 'mynote'],
+	['Élan ÜBER', 'élan_über', 'élan-über', 'élanüber'],
+])('lowercase: turns "%s" into lowercase in every style', (name, underscores, kebabCase, camelCase) => {
+	expect(toDiskName(name, { namingStyle: 'underscores', cliSafe: false, lowercase: true })).toBe(underscores);
+	expect(toDiskName(name, { namingStyle: 'kebab-case', cliSafe: false, lowercase: true })).toBe(kebabCase);
+	expect(toDiskName(name, { namingStyle: 'camelCase', cliSafe: false, lowercase: true })).toBe(camelCase);
 });
 
 // The plugin sees its own renames, so a second conversion must not cause another one.
@@ -99,7 +109,9 @@ const VARIED_NAMES = [
 	'( ) - !',
 ];
 
-const ALL_OPTIONS = NAMING_STYLES.flatMap((namingStyle) => [true, false].map((cliSafe) => ({ namingStyle, cliSafe })));
+const ALL_OPTIONS = NAMING_STYLES.flatMap((namingStyle) =>
+	[true, false].flatMap((cliSafe) => [true, false].map((lowercase) => ({ namingStyle, cliSafe, lowercase }))),
+);
 
 test.each(ALL_OPTIONS)('converting twice changes nothing more: %o', (options) => {
 	for (const name of VARIED_NAMES) {

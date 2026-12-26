@@ -4,7 +4,12 @@ import type { Settings } from './settings';
  * Turns the name a user typed into the name used on disk. Expects a file name
  * without its extension, or a folder name.
  */
-export function toDiskName(name: string, { namingStyle, cliSafe }: Pick<Settings, 'namingStyle' | 'cliSafe'>): string {
+export function toDiskName(name: string, options: Pick<Settings, 'namingStyle' | 'cliSafe' | 'lowercase'>): string {
+	const diskName = replaceCharacters(name, options);
+	return options.lowercase ? diskName.toLowerCase() : diskName;
+}
+
+function replaceCharacters(name: string, { namingStyle, cliSafe }: Pick<Settings, 'namingStyle' | 'cliSafe'>): string {
 	// Apostrophes are removed instead of split on, so that "Don't" stays one word.
 	const cleaned = cliSafe ? name.replace(/['’]/g, '').replace(/[()&#!]/g, ' ') : name;
 	// Names with nothing to replace are left alone, so converting a result again changes nothing.
