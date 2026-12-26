@@ -42,6 +42,16 @@ export default class SpacelessPlugin extends Plugin {
 			name: 'Rename existing files and folders',
 			callback: () => void this.renamer.renameExisting(),
 		});
+		this.addCommand({
+			id: 'undo-bulk-rename',
+			name: 'Undo last bulk rename',
+			callback: () => void this.renamer.undoLastBulk(),
+		});
+		this.addCommand({
+			id: 'restore-all',
+			name: 'Restore all original names',
+			callback: () => void this.renamer.restoreAll(),
+		});
 	}
 
 	/** Always writes settings and names together, so that neither overwrites the other. */

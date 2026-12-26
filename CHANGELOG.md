@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - When a new name is already taken, Spaceless asks what to do, adds a number or keeps the old name, depending on the settings. The question has "Yes to all" and "Do not show again".
 - Renaming can be limited to files or folders, and folders can be excluded.
 - Command and settings button to rename all existing files and folders, with a preview of the old and new names.
+- Commands and settings buttons to undo the last bulk rename, or to restore all original names.
 - Kebab-case and camelCase naming styles.
 - Optional cleanup of ( ) & ' # and !.
 - Optional lowercase names.

@@ -157,5 +157,11 @@ export class SpacelessSettingTab extends PluginSettingTab {
 			.setName('Existing files and folders')
 			.setDesc('Rename what is already in the vault. You see all changes before anything is renamed.')
 			.addButton((button) => button.setButtonText('Rename').onClick(() => void plugin.renamer.renameExisting()));
+
+		new Setting(containerEl)
+			.setName('Original names')
+			.setDesc('Put back the names from before Spaceless renamed them. Do this before you uninstall the plugin.')
+			.addButton((button) => button.setButtonText('Undo last bulk rename').onClick(() => void plugin.renamer.undoLastBulk()))
+			.addButton((button) => button.setButtonText('Restore all').onClick(() => void plugin.renamer.restoreAll()));
 	}
 }

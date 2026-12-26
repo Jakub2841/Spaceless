@@ -41,6 +41,10 @@ export class NameStore {
 		return this.names.get(path)?.displayName;
 	}
 
+	entries(): [string, NameEntry][] {
+		return [...this.names];
+	}
+
 	/** One higher than any bulk rename that is still remembered. */
 	nextBulkId(): number {
 		return this.lastBulkId() + 1;
