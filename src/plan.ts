@@ -56,8 +56,14 @@ export function planRenames(
 }
 
 /** Whether the settings allow renaming this file or folder. */
-function isIncluded(file: TAbstractFile, { applyTo }: Settings): boolean {
+function isIncluded(file: TAbstractFile, { applyTo, excludedFolders }: Settings): boolean {
+	if (excludedFolders.some((folder) => isWithin(file.path, folder))) return false;
 	return applyTo === 'both' || (applyTo === 'files') === file instanceof TFile;
+}
+
+/** Whether `path` is `folder` itself or something inside it. */
+export function isWithin(path: string, folder: string): boolean {
+	return path === folder || path.startsWith(`${folder}/`);
 }
 
 function addNumber(name: string, number: number, namingStyle: Settings['namingStyle']): string {

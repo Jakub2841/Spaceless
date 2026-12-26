@@ -9,6 +9,9 @@ const { TFile } = vi.hoisted(() => ({
 			readonly name: string,
 			readonly parent: unknown,
 		) {}
+		get path() {
+			return this.name;
+		}
 		get basename() {
 			return this.name.replace(/\.[^.]*$/, '');
 		}
@@ -19,7 +22,7 @@ vi.mock('obsidian', () => ({ TFile, PluginSettingTab: class {}, Setting: class {
 /** Names with a dot are files, the others folders. */
 function plan(names: string[], settings: Partial<Settings> = {}, displayNames: Record<string, string> = {}) {
 	const folder = { children: [] as unknown[] };
-	folder.children = names.map((name) => (name.includes('.') ? new TFile(name, folder) : { name, parent: folder }));
+	folder.children = names.map((name) => (name.includes('.') ? new TFile(name, folder) : { name, path: name, parent: folder }));
 	const files = folder.children as TAbstractFile[];
 	return planRenames(files, (file) => displayNames[file.name] ?? baseName(file), { ...DEFAULT_SETTINGS, ...settings }).map(
 		({ file, to, taken }) => `${file.name} -> ${to}${taken ? ' (taken)' : ''}`,
@@ -63,6 +66,14 @@ test('never hides a file', () => {
 test('renames only files or only folders', () => {
 	expect(plan(['My Note.md', 'My Folder'], { applyTo: 'files' })).toEqual(['My Note.md -> My_Note']);
 	expect(plan(['My Note.md', 'My Folder'], { applyTo: 'folders' })).toEqual(['My Folder -> My_Folder']);
+});
+
+test('leaves excluded folders and everything in them alone', () => {
+	const paths = ['My Work/A B', 'My Work/Sub/C D', 'My Work', 'My Works'];
+	const files = paths.map((path) => ({ path, name: path.split('/').pop(), parent: { path: path.split('/').slice(0, -1).join('/'), children: [] } }));
+	const settings = { ...DEFAULT_SETTINGS, excludedFolders: ['My Work'] };
+	const planned = planRenames(files as unknown as TAbstractFile[], baseName, settings);
+	expect(planned.map(({ file }) => file.path)).toEqual(['My Works']);
 });
 
 test('skips the vault itself', () => {

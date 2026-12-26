@@ -1,6 +1,6 @@
 import { debounce, type FileManager, MarkdownView, normalizePath, Notice, type TAbstractFile } from 'obsidian';
 import type SpacelessPlugin from './main';
-import { baseName, type PlannedRename, planRenames } from './plan';
+import { baseName, isWithin, type PlannedRename, planRenames } from './plan';
 import { TakenModal } from './takenModal';
 
 /** Gives other code time to finish with a new file, such as inserting a link to a pasted image. */
@@ -46,8 +46,15 @@ export class Renamer {
 	}
 
 	private onRename(file: TAbstractFile, oldPath: string): void {
-		const { names } = this.plugin;
+		const { names, settings } = this.plugin;
 		names.move(oldPath, file.path);
+		// Excluded folders stay excluded when they, or a folder around them, get a new name.
+		if (settings.excludedFolders.some((folder) => isWithin(folder, oldPath))) {
+			settings.excludedFolders = settings.excludedFolders.map((folder) =>
+				isWithin(folder, oldPath) ? file.path + folder.slice(oldPath.length) : folder,
+			);
+			void this.plugin.saveSettings();
+		}
 		if (this.current?.file === file) {
 			names.set(file.path, this.current.displayName);
 		} else if (oldPath.slice(oldPath.lastIndexOf('/') + 1) !== file.name) {
