@@ -1,5 +1,12 @@
 import { Plugin } from 'obsidian';
-import { showSpacesInExplorer, showSpacesInGraph } from './display';
+import {
+	type GetDisplayName,
+	redrawNames,
+	showSpacesInExplorer,
+	showSpacesInGraph,
+	showSpacesInTabs,
+	showSpacesInTitles,
+} from './display';
 import { NameStore } from './nameStore';
 import { Renamer } from './renamer';
 import { parseSettings, type Settings, SpacelessSettingTab } from './settings';
@@ -13,11 +20,17 @@ export default class SpacelessPlugin extends Plugin {
 	async onload() {
 		this.loaded = (await this.loadData()) as Record<string, unknown> | null;
 		this.settings = parseSettings(this.loaded?.settings);
-		this.names = new NameStore(this.loaded?.names, () => void this.saveSettings());
+		this.names = new NameStore(this.loaded?.names, () => {
+			void this.saveSettings();
+			// Obsidian redraws a renamed file before its new name is stored.
+			redrawNames(this.app);
+		});
 		this.addSettingTab(new SpacelessSettingTab(this.app, this));
 
-		showSpacesInExplorer(this);
-		showSpacesInGraph(this);
+		showSpacesInExplorer(this, this.getDisplayName);
+		showSpacesInGraph(this, this.getDisplayName);
+		showSpacesInTabs(this, this.getDisplayName);
+		showSpacesInTitles(this, this.getDisplayName);
 		new Renamer(this).start();
 	}
 
@@ -25,4 +38,12 @@ export default class SpacelessPlugin extends Plugin {
 	async saveSettings() {
 		await this.saveData({ ...this.loaded, settings: this.settings, names: this.names.toJSON() });
 	}
+
+	private readonly getDisplayName: GetDisplayName = (path, name) => {
+		const displayName = this.names.get(path);
+		if (displayName === undefined) return name;
+		// The graph shows attachments with their extension.
+		const file = this.app.vault.getFileByPath(path);
+		return file && name === file.name ? `${displayName}.${file.extension}` : displayName;
+	};
 }

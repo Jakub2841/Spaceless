@@ -1,15 +1,18 @@
-import type { App, Plugin } from 'obsidian';
+import type { App, Events, MenuItem, Plugin, TFile, View, WorkspaceLeaf } from 'obsidian';
 
 // Obsidian has no API for changing displayed names, so this file relies on
 // internals. When they are missing, names simply keep their underscores.
 
 interface ExplorerItem {
 	file: { path: string };
+	selfEl: HTMLElement;
 	innerEl: HTMLElement;
 	updateTitle(): void;
 }
 
 interface GraphNode {
+	/** The vault path, for nodes that are files. */
+	id: string;
 	/** '' for notes, or 'focused', 'attachment', 'tag' or 'unresolved'. */
 	type: string;
 	/** The drawn label, once the node is on screen. */
@@ -24,13 +27,23 @@ interface GraphRenderer {
 	changed(): void;
 }
 
-/**
- * Prototype rule: a single underscore between other characters becomes a space.
- * To be replaced by the display name store (SL-5), which knows the real names.
- */
-export function toDisplayName(name: string): string {
-	return name.replace(/(?<=[^_])_(?=[^_])/g, ' ');
+interface Leaf extends WorkspaceLeaf {
+	group?: string | null;
+	pinned?: boolean;
+	updateHeader(): void;
+	getHistoryState(): { title: string };
 }
+
+interface TitledView extends View {
+	file?: TFile | null;
+	/** The title in the view header. */
+	titleEl?: HTMLElement;
+	/** The title above a note. */
+	inlineTitleEl?: HTMLElement;
+}
+
+/** Returns the name to show for the vault path, given the name Obsidian would show. */
+export type GetDisplayName = (path: string, name: string) => string;
 
 /**
  * Runs `callback` after every call to `target[method]`; what it returns becomes
@@ -79,6 +92,13 @@ function getExplorerItems(app: App): ExplorerItem[] {
 	});
 }
 
+function redrawExplorer(app: App): void {
+	for (const item of getExplorerItems(app)) {
+		// Redrawing would throw away what the user is typing.
+		if (!item.selfEl.hasClass('is-being-renamed')) item.updateTitle();
+	}
+}
+
 /** The class shared by file and folder items is the last one defining updateTitle. */
 function findBasePrototype(item: ExplorerItem): ExplorerItem | null {
 	let found: ExplorerItem | null = null;
@@ -94,7 +114,7 @@ function findBasePrototype(item: ExplorerItem): ExplorerItem | null {
  * Only the drawn label changes. getTitle() must keep returning the disk name,
  * because Obsidian fills the rename box with it and saves that on blur.
  */
-export function showSpacesInExplorer(plugin: Plugin): void {
+export function showSpacesInExplorer(plugin: Plugin, getDisplayName: GetDisplayName): void {
 	patchWhenAvailable(plugin, () => {
 		const item = getExplorerItems(plugin.app)[0];
 		const base = item && findBasePrototype(item);
@@ -106,9 +126,9 @@ export function showSpacesInExplorer(plugin: Plugin): void {
 			'updateTitle',
 			({ file, innerEl }) => {
 				// The root item shows the vault name, which is not ours to change.
-				if (file.path !== '/') innerEl.textContent = toDisplayName(innerEl.textContent ?? '');
+				if (file.path !== '/') innerEl.textContent = getDisplayName(file.path, innerEl.textContent ?? '');
 			},
-			() => getExplorerItems(plugin.app).forEach((item) => item.updateTitle()),
+			() => redrawExplorer(plugin.app),
 		);
 		return true;
 	});
@@ -121,16 +141,16 @@ function getGraphRenderers(app: App): GraphRenderer[] {
 		.filter((renderer) => renderer !== undefined);
 }
 
-export function showSpacesInGraph(plugin: Plugin): void {
-	const redrawLabels = () => {
-		for (const renderer of getGraphRenderers(plugin.app)) {
-			for (const node of renderer.nodes) {
-				if (node.text) node.text.text = node.getDisplayText();
-			}
-			renderer.changed();
+function redrawGraphs(app: App): void {
+	for (const renderer of getGraphRenderers(app)) {
+		for (const node of renderer.nodes) {
+			if (node.text) node.text.text = node.getDisplayText();
 		}
-	};
+		renderer.changed();
+	}
+}
 
+export function showSpacesInGraph(plugin: Plugin, getDisplayName: GetDisplayName): void {
 	let nodesPatched = false;
 	const patchNodes = () => {
 		const node = getGraphRenderers(plugin.app).flatMap((renderer) => renderer.nodes)[0];
@@ -141,8 +161,8 @@ export function showSpacesInGraph(plugin: Plugin): void {
 			Object.getPrototypeOf(node) as GraphNode,
 			'getDisplayText',
 			// Tags and links to missing notes are not files, so they keep their text.
-			({ type }, label) => (type === 'tag' || type === 'unresolved' ? label : toDisplayName(label)),
-			redrawLabels,
+			({ type, id }, label) => (type === 'tag' || type === 'unresolved' ? label : getDisplayName(id, label)),
+			() => redrawGraphs(plugin.app),
 		);
 	};
 
@@ -152,5 +172,144 @@ export function showSpacesInGraph(plugin: Plugin): void {
 		if (!renderer) return false;
 		patchAfter(plugin, Object.getPrototypeOf(renderer) as GraphRenderer, 'setData', patchNodes, patchNodes);
 		return true;
+	});
+}
+
+function getLeaves(app: App): Leaf[] {
+	const leaves: Leaf[] = [];
+	app.workspace.iterateAllLeaves((leaf) => void leaves.push(leaf as Leaf));
+	return leaves;
+}
+
+function getLeafFile(leaf: Leaf): TFile | null {
+	if (!leaf.isDeferred) return (leaf.view as TitledView).file ?? null;
+	// A background tab has no real view yet, only the saved state for it.
+	const path = leaf.getViewState().state?.file;
+	return typeof path === 'string' ? leaf.view.app.vault.getFileByPath(path) : null;
+}
+
+/** Changes the file name in the title of a tab or view. */
+export function toDisplayTitle(leaf: Leaf, title: string, getDisplayName: GetDisplayName): string {
+	const file = getLeafFile(leaf);
+	if (!file) return title;
+	const { path, basename } = file;
+	if (title === basename) return getDisplayName(path, basename);
+	// Panes linked to a file have titles like "Outline of My_Note". Others just
+	// say "Outline", which could contain the file name by accident.
+	return leaf.pinned || leaf.group ? title.replace(basename, () => getDisplayName(path, basename)) : title;
+}
+
+/** Also redraws the titles in the views, which follow updateHeader. */
+function redrawTabs(app: App): void {
+	const leaves = getLeaves(app);
+	if (!leaves[0]?.updateHeader) return;
+	leaves.forEach((leaf) => leaf.updateHeader());
+	// Redraws the window titles.
+	(app.workspace as { onLayoutChange?(): void }).onLayoutChange?.();
+}
+
+/** Tabs, the window title and the tab list. */
+export function showSpacesInTabs(plugin: Plugin, getDisplayName: GetDisplayName): void {
+	const { workspace } = plugin.app;
+
+	patchWhenAvailable(plugin, () => {
+		const leaf = getLeaves(plugin.app)[0];
+		if (!leaf?.updateHeader) return false;
+		const proto = Object.getPrototypeOf(leaf) as Leaf;
+
+		// Obsidian finds history entries to rename by their title, so keep the disk name there.
+		if ('getHistoryState' in proto) {
+			patchAfter(
+				plugin,
+				proto,
+				'getHistoryState',
+				({ view }, state) => ({ ...state, title: view.getDisplayText() }),
+				() => {},
+			);
+		}
+		// Not patched on the view, because Obsidian saves that title in the workspace file.
+		patchAfter(plugin, proto, 'getDisplayText', (self, title) => toDisplayTitle(self, title, getDisplayName), () =>
+			redrawTabs(plugin.app),
+		);
+		return true;
+	});
+
+	// The tab list asks the views for their titles. Its items are added right after
+	// this event, and the menu opens later, so rename them in between.
+	plugin.registerEvent(
+		(workspace as Events).on('tab-group-menu', (menu, tabs) => {
+			queueMicrotask(() => {
+				const { items = [] } = menu as { items?: (MenuItem & { section?: string })[] };
+				const { children = [] } = tabs as { children?: Leaf[] };
+				const tabItems = items.filter(({ section }) => section === 'tablist').slice(-children.length);
+				if (tabItems.length !== children.length) return;
+				tabItems.forEach((item, i) => {
+					const leaf = children[i];
+					if (leaf) item.setTitle(leaf.getDisplayText());
+				});
+			});
+		}),
+	);
+}
+
+/** Shows the stored names again after they changed. */
+export function redrawNames(app: App): void {
+	redrawExplorer(app);
+	redrawGraphs(app);
+	redrawTabs(app);
+}
+
+/** Keeps the text node, so that a selection made before focusing survives. */
+function setTitleText(el: HTMLElement, text: string): void {
+	if (el.textContent === text) return;
+	if (el.firstChild) el.firstChild.nodeValue = text;
+	if (el.textContent !== text) el.textContent = text;
+}
+
+/**
+ * The titles in the view header and above a note. Both are editable, and Obsidian
+ * renames the file to their text on blur, so they hold the disk name while focused.
+ */
+export function showSpacesInTitles(plugin: Plugin, getDisplayName: GetDisplayName): void {
+	const unload = new AbortController();
+	const { signal } = unload;
+	const guarded = new WeakSet<HTMLElement>();
+
+	const guard = (view: TitledView, el: HTMLElement) => {
+		if (guarded.has(el)) return;
+		guarded.add(el);
+		// Capturing, to run before Obsidian's own listener, which starts the undo history.
+		el.addEventListener('focus', () => view.file && setTitleText(el, view.file.basename), { capture: true, signal });
+		// Delayed, because Obsidian must read the text on blur first.
+		el.addEventListener('blur', () => window.setTimeout(() => drawTitles(view)), { signal });
+	};
+
+	const drawTitles = (view: TitledView) => {
+		const { file, titleEl, inlineTitleEl } = view;
+		if (!file) return;
+		const draw = (el: HTMLElement | undefined, title: string) => {
+			if (!el) return;
+			if (!signal.aborted) guard(view, el);
+			// Not isActiveElement(), which is false while another window is in front.
+			if (el.doc.activeElement === el) return;
+			setTitleText(el, signal.aborted ? title : toDisplayTitle(view.leaf as Leaf, title, getDisplayName));
+		};
+		draw(titleEl, view.getDisplayText());
+		draw(inlineTitleEl, file.basename);
+	};
+
+	const redrawTitles = () => getLeaves(plugin.app).forEach(({ view }) => drawTitles(view));
+
+	patchWhenAvailable(plugin, () => {
+		const leaf = getLeaves(plugin.app)[0];
+		if (!leaf?.updateHeader) return false;
+		// Obsidian calls this after it has set the titles for an opened or renamed file.
+		patchAfter(plugin, Object.getPrototypeOf(leaf) as Leaf, 'updateHeader', ({ view }) => drawTitles(view), redrawTitles);
+		return true;
+	});
+
+	plugin.register(() => {
+		unload.abort();
+		redrawTitles();
 	});
 }

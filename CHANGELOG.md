@@ -9,8 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - Project setup.
-- Prototype: the file explorer shows underscores in file and folder names as spaces. Nothing is renamed on disk.
-- Prototype: the graph view and local graph show underscores in note and attachment names as spaces.
+- The file explorer, graph view, tabs, window title and note titles show the original names of renamed files and folders. While you edit a title it shows the real name on disk.
 - New files and folders are renamed on disk to use underscores instead of spaces. Links to them are updated, and their original names are remembered.
 - Settings page. The settings are saved but don't change any behaviour yet.
 
