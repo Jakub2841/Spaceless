@@ -5,18 +5,18 @@ import type SpacelessPlugin from './main';
 // The options of each dropdown, in the order they are shown.
 const NAMING_STYLES = {
 	'underscores': 'Underscores (My_Note)',
-	'kebab-case': 'Kebab case (my-note)',
-	'camelCase': 'Camel case (myNote)',
+	'kebab-case': 'Kebab-case (my-note)',
+	'camelCase': 'camelCase (myNote)',
 };
 const APPLY_TO = {
 	both: 'Files and folders',
-	files: 'Files only',
-	folders: 'Folders only',
+	files: 'Only files',
+	folders: 'Only folders',
 };
 const ON_COLLISION = {
 	ask: 'Ask',
-	suffix: 'Add a number',
-	skip: 'Keep the old name',
+	suffix: 'Add suffix',
+	skip: 'Skip',
 };
 
 export interface Settings {
@@ -113,7 +113,7 @@ export class SpacelessSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName('Lowercase names')
+			.setName('Lowercase')
 			.setDesc('Write names on disk in lowercase.')
 			.addToggle((toggle) =>
 				toggle.setValue(settings.lowercase).onChange(async (value) => {
@@ -123,7 +123,7 @@ export class SpacelessSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName('Clean up special characters')
+			.setName('CLI-safe cleanup')
 			.setDesc("Also clean up ( ) & ' # and !, which need quoting in a terminal.")
 			.addToggle((toggle) =>
 				toggle.setValue(settings.cliSafe).onChange(async (value) => {
@@ -133,7 +133,7 @@ export class SpacelessSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName('When a name is taken')
+			.setName('On collision')
 			.setDesc('What to do when another file or folder already has the new name.')
 			.addDropdown((dropdown) =>
 				dropdown
