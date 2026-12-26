@@ -14,7 +14,7 @@ const APPLY_TO = {
 };
 const ON_COLLISION = {
 	suffix: 'Add a number',
-	warn: 'Warn and skip',
+	skip: 'Keep the old name',
 };
 
 export interface Settings {
@@ -33,7 +33,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
 	applyTo: 'both',
 	lowercase: false,
 	cliSafe: false,
-	onCollision: 'warn',
+	onCollision: 'skip',
 	excludedFolders: [],
 };
 

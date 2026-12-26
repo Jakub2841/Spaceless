@@ -1,6 +1,6 @@
-import { debounce, MarkdownView, normalizePath, Notice, type TAbstractFile, TFile } from 'obsidian';
+import { debounce, type FileManager, MarkdownView, normalizePath, Notice, type TAbstractFile } from 'obsidian';
 import type SpacelessPlugin from './main';
-import { toDiskName } from './naming';
+import { baseName, type PlannedRename, planRenames } from './plan';
 
 /** Gives other code time to finish with a new file, such as inserting a link to a pasted image. */
 const DELAY_MS = 500;
@@ -8,13 +8,14 @@ const DELAY_MS = 500;
 /** Places where Obsidian lets the user type a new name. */
 const TITLE_EDITORS = '.inline-title, .view-header-title, .is-being-renamed *';
 
-/** Renames new files and folders on disk, and keeps the display names up to date. */
+/** Renames files and folders on disk, and keeps the display names up to date. */
 export class Renamer {
 	private readonly pending = new Set<TAbstractFile>();
 	private readonly schedule = debounce(() => void this.run(), DELAY_MS, true);
 	private running = false;
+	private stopped = false;
 	/** The rename Spaceless is doing right now. */
-	private current: { file: TAbstractFile; displayName: string } | null = null;
+	private current: PlannedRename | null = null;
 
 	constructor(private readonly plugin: SpacelessPlugin) {}
 
@@ -22,7 +23,7 @@ export class Renamer {
 		const { plugin } = this;
 		const { vault, workspace } = plugin.app;
 		plugin.register(() => {
-			this.pending.clear();
+			this.stopped = true;
 			this.schedule.cancel();
 		});
 		// Before this point, `create` also fires for every file that already exists.
@@ -55,7 +56,7 @@ export class Renamer {
 	}
 
 	private async run(): Promise<void> {
-		if (this.running || this.pending.size === 0) return;
+		if (this.running || this.stopped || this.pending.size === 0) return;
 		// Renaming now would disturb what the user is typing.
 		if (activeDocument.activeElement?.matches(TITLE_EDITORS)) {
 			this.schedule();
@@ -63,44 +64,55 @@ export class Renamer {
 		}
 
 		this.running = true;
-		for (const file of [...this.pending]) {
-			// No longer pending when it was deleted, or when the plugin was disabled.
-			if (!this.pending.delete(file)) continue;
-			try {
-				await this.rename(file);
-			} catch (error) {
-				console.error(`Spaceless: could not rename ${file.path}`, error);
-				new Notice(`Spaceless could not rename "${file.name}".`);
-			}
+		try {
+			const files = [...this.pending];
+			this.pending.clear();
+			await this.rename(this.resolveTaken(planRenames(files, baseName, this.plugin.settings)));
+		} finally {
+			this.running = false;
+			if (this.pending.size > 0) this.schedule();
 		}
-		this.running = false;
-		if (this.pending.size > 0) this.schedule();
 	}
 
-	private async rename(file: TAbstractFile): Promise<void> {
-		const { app, settings } = this.plugin;
-		const oldPath = file.path;
-		const displayName = file instanceof TFile ? file.basename : file.name;
-		const diskName = toDiskName(displayName, settings);
-		if (diskName === displayName) return;
-		// "(.a)" can become ".a", which Obsidian would hide.
-		if (diskName.startsWith('.') && !displayName.startsWith('.')) return;
+	/** Decides what happens to files whose new name is taken. */
+	private resolveTaken(plan: PlannedRename[]): PlannedRename[] {
+		if (this.plugin.settings.onCollision === 'suffix') return plan;
+		return plan.filter(({ file, taken }) => {
+			if (taken) new Notice(`Spaceless kept "${file.name}", because its new name is taken.`);
+			return !taken;
+		});
+	}
 
-		const extension = file.name.slice(displayName.length);
-		const newPath = normalizePath(`${file.parent?.path ?? ''}/${diskName}${extension}`);
-		// Never overwrite. What to do instead is SL-7. On Windows and macOS this ignores case.
-		if (await app.vault.adapter.exists(newPath)) return;
-
+	private async rename(plan: PlannedRename[]): Promise<void> {
+		if (plan.length === 0) return;
+		const { app } = this.plugin;
 		await this.saveOpenNotes();
-		// The file can be renamed or deleted by now.
-		if (app.vault.getAbstractFileByPath(oldPath) !== file) return;
 
-		this.current = { file, displayName };
-		try {
-			await app.fileManager.renameFile(file, newPath);
-		} finally {
-			this.current = null;
-		}
+		const renameAll = async () => {
+			// Deepest first, so that a folder is renamed after everything inside it.
+			const depth = ({ file }: PlannedRename) => file.path.split('/').length;
+			for (const item of [...plan].sort((a, b) => depth(b) - depth(a))) {
+				const { file, from, to } = item;
+				if (this.stopped) return;
+				// The file can be renamed or deleted since the plan was made.
+				if (app.vault.getAbstractFileByPath(file.path) !== file || baseName(file) !== from) continue;
+				this.current = item;
+				try {
+					const extension = file.name.slice(from.length);
+					// Fails when something else has this name, so it never overwrites.
+					await app.vault.rename(file, normalizePath(`${file.parent?.path ?? ''}/${to}${extension}`));
+				} catch (error) {
+					console.error(`Spaceless: could not rename ${file.path}`, error);
+					new Notice(`Spaceless could not rename "${file.name}".`);
+				} finally {
+					this.current = null;
+				}
+			}
+		};
+
+		// What renameFile() uses. It updates the links of all renames at once, so that
+		// Obsidian asks about them only once.
+		await (app.fileManager as FileManager & LinkUpdater).runAsyncLinkUpdate(renameAll);
 	}
 
 	/** Obsidian only updates links that are saved, so a link typed just now would break. */
@@ -111,4 +123,8 @@ export class Renamer {
 		});
 		await Promise.all(saves);
 	}
+}
+
+interface LinkUpdater {
+	runAsyncLinkUpdate(callback: () => Promise<void>): Promise<void>;
 }

@@ -1,4 +1,4 @@
-import { Plugin } from 'obsidian';
+import { debounce, Plugin } from 'obsidian';
 import {
 	type GetDisplayName,
 	redrawNames,
@@ -20,11 +20,14 @@ export default class SpacelessPlugin extends Plugin {
 	async onload() {
 		this.loaded = (await this.loadData()) as Record<string, unknown> | null;
 		this.settings = parseSettings(this.loaded?.settings);
-		this.names = new NameStore(this.loaded?.names, () => {
+		// Delayed a little, because renaming a folder or many files changes many names at once.
+		const onNamesChange = debounce(() => {
 			void this.saveSettings();
 			// Obsidian redraws a renamed file before its new name is stored.
 			redrawNames(this.app);
-		});
+		}, 50);
+		this.names = new NameStore(this.loaded?.names, onNamesChange);
+		this.register(() => void onNamesChange.run());
 		this.addSettingTab(new SpacelessSettingTab(this.app, this));
 
 		showSpacesInExplorer(this, this.getDisplayName);
