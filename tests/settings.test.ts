@@ -7,6 +7,7 @@ import { DEFAULT_SETTINGS, parseFolders, parseSettings, type Settings } from '..
 vi.mock('obsidian', () => ({
 	Modal: class {},
 	Plugin: class {},
+	Notice: class {},
 	PluginSettingTab: class {},
 	Setting: class {},
 	normalizePath: (path: string) => path.replace(/[\\/]+/g, '/').replace(/^\/|\/$/g, ''),
