@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- Project setup: a plugin that loads in Obsidian but doesn't do anything yet.
+- Project setup.
+- Prototype: the file explorer shows underscores in file and folder names as spaces. Nothing is renamed on disk.
 
 [Unreleased]: https://github.com/Jakub2841/Spaceless/commits/develop
