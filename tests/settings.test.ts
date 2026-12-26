@@ -1,0 +1,66 @@
+import { expect, test, vi } from 'vitest';
+import SpacelessPlugin from '../src/main';
+import { DEFAULT_SETTINGS, parseFolders, parseSettings, type Settings } from '../src/settings';
+
+// The obsidian package has types only, so give the imports something to load.
+vi.mock('obsidian', () => ({
+	Plugin: class {},
+	PluginSettingTab: class {},
+	Setting: class {},
+	normalizePath: (path: string) => path.replace(/[\\/]+/g, '/').replace(/^\/|\/$/g, ''),
+}));
+
+test.each([undefined, null, 'text', 5, [], {}])('uses the defaults for %j', (saved) => {
+	expect(parseSettings(saved)).toEqual(DEFAULT_SETTINGS);
+});
+
+test('keeps valid values', () => {
+	const saved: Settings = {
+		namingStyle: 'kebab-case',
+		applyTo: 'files',
+		lowercase: true,
+		cliSafe: true,
+		onCollision: 'suffix',
+		excludedFolders: ['Templates'],
+	};
+	expect(parseSettings(saved)).toEqual(saved);
+});
+
+test.each([
+	['namingStyle', 'toString'],
+	['applyTo', 1],
+	['lowercase', 'true'],
+	['cliSafe', null],
+	['onCollision', 'overwrite'],
+	['excludedFolders', 'Templates'],
+	['excludedFolders', ['Templates', 1]],
+])('replaces only an invalid %s (%j)', (key, value) => {
+	const valid = parseSettings({ namingStyle: 'camelCase', lowercase: true, excludedFolders: ['A'] });
+	expect(parseSettings({ ...valid, [key]: value })).toEqual({
+		...valid,
+		[key]: DEFAULT_SETTINGS[key as keyof Settings],
+	});
+});
+
+test('never shares the excluded folders', () => {
+	parseSettings({}).excludedFolders.push('A');
+	expect(parseSettings({}).excludedFolders).toEqual([]);
+});
+
+test('reads one trimmed, normalized folder per line', () => {
+	expect(parseFolders('  Templates \r\n\n   \n/Work//Archive/\n')).toEqual(['Templates', 'Work/Archive']);
+});
+
+test('saving settings keeps the rest of data.json', async () => {
+	const saveData = vi.fn();
+	const plugin = Object.assign(Object.create(SpacelessPlugin.prototype) as SpacelessPlugin, {
+		settings: parseSettings({ lowercase: true }),
+		loadData: () => Promise.resolve({ settings: {}, names: { 'My_Note.md': 'My Note' } }),
+		saveData,
+	});
+	await plugin.saveSettings();
+	expect(saveData).toHaveBeenCalledWith({
+		settings: { ...DEFAULT_SETTINGS, lowercase: true },
+		names: { 'My_Note.md': 'My Note' },
+	});
+});
