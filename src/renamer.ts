@@ -40,6 +40,7 @@ export class Renamer {
 
 	/** Renames a new file or folder automatically, after a short delay. */
 	add(file: TAbstractFile): void {
+		if (!this.plugin.onboarded) return;
 		this.pending.add(file);
 		this.schedule();
 	}
@@ -93,11 +94,8 @@ export class Renamer {
 		}
 	}
 
-	/**
-	 * Renames everything that is already in the vault, after showing what will change.
-	 * The first time the plugin runs in a vault, it offers this by itself.
-	 */
-	async renameExisting(firstRun = false): Promise<void> {
+	/** Renames everything that is already in the vault, after showing what will change. */
+	async renameExisting(): Promise<void> {
 		const { app, names, batches, settings } = this.plugin;
 		// Files that were renamed before start from their original name, so that they follow changed settings.
 		const getDisplayName = (file: TAbstractFile) => names.get(file.path) ?? baseName(file);
@@ -106,13 +104,13 @@ export class Renamer {
 		const kept = planned.length - plan.length;
 		const keptText = kept > 0 ? ` ${kept} more will keep their name, because the new name is taken.` : '';
 		if (plan.length === 0) {
-			if (!firstRun) new Notice(`Spaceless found nothing to rename.${keptText}`);
+			new Notice(`Spaceless found nothing to rename.${keptText}`);
 			return;
 		}
 
 		const confirmed = await new PreviewModal(app, {
 			title: 'Rename existing files and folders',
-			description: `${plan.length} files and folders will be renamed.${keptText} ${LINKS_TEXT}${firstRun ? ' You can also do this later, or exclude folders first, in the settings.' : ''}`,
+			description: `${plan.length} files and folders will be renamed.${keptText} ${LINKS_TEXT}`,
 			confirmText: 'Rename',
 			plan,
 			getNote: ({ taken }) =>

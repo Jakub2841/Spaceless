@@ -59,14 +59,25 @@ test('saving writes settings, names and batches, and keeps the rest of data.json
 	const names = { 'My_Note.md': { displayName: 'My Note', originalPath: 'My Note.md' } };
 	const batches = [[{ path: 'My_Note.md', from: 'My Note' }]];
 	const saveData = vi.fn();
+	const write = vi.fn();
 	const plugin = Object.assign(Object.create(SpacelessPlugin.prototype) as object, {
 		loaded: { settings: {}, names: {}, other: 1 },
+		onboarded: true,
 		settings: parseSettings({ lowercase: true }),
 		names: new NameStore(names, () => {}),
 		batches: new BatchLog(batches, () => {}),
 		saveData,
+		saving: Promise.resolve(),
+		manifest: { dir: 'plugins/spaceless' },
+		app: { vault: { adapter: { write } } },
 	}) as unknown as SpacelessPlugin;
 	await plugin.saveSettings();
 	const settings = { ...DEFAULT_SETTINGS, lowercase: true };
-	expect(saveData).toHaveBeenCalledWith({ settings, names, batches, other: 1 });
+	const data = { onboarded: true, settings, names, batches, other: 1 };
+	expect(saveData).toHaveBeenCalledWith(data);
+	// The backup comes first, so that one of the two files is always complete.
+	const [path, text] = write.mock.calls[0] as [string, string];
+	expect(path).toBe('plugins/spaceless/data.backup.json');
+	expect(JSON.parse(text)).toEqual(data);
+	expect(write.mock.invocationCallOrder[0]).toBeLessThan(saveData.mock.invocationCallOrder[0] ?? 0);
 });
