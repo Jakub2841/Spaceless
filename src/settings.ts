@@ -1,4 +1,4 @@
-import { type App, normalizePath, PluginSettingTab, Setting } from 'obsidian';
+import { type App, type ButtonComponent, normalizePath, Notice, PluginSettingTab, Setting } from 'obsidian';
 import { redrawNames } from './display';
 import type SpacelessPlugin from './main';
 
@@ -76,8 +76,38 @@ export function parseFolders(text: string): string[] {
 }
 
 export class SpacelessSettingTab extends PluginSettingTab {
+	/** Not saved yet. Holds only what the user changed, because renaming can change settings too. */
+	private changes: Partial<Settings> = {};
+	private saveButton: ButtonComponent | null = null;
+
 	constructor(app: App, private readonly plugin: SpacelessPlugin) {
 		super(app, plugin);
+	}
+
+	private change(changes: Partial<Settings>): void {
+		Object.assign(this.changes, changes);
+		this.saveButton?.setDisabled(false);
+	}
+
+	private async save(): Promise<void> {
+		Object.assign(this.plugin.settings, this.changes);
+		this.changes = {};
+		this.saveButton?.setDisabled(true);
+		redrawNames(this.app);
+		await this.plugin.saveSettings();
+	}
+
+	private async runAgain(): Promise<void> {
+		await this.save();
+		await this.plugin.renamer.renameExisting();
+		// The rename can change settings, such as with "Do not show again".
+		if (this.containerEl.isShown() && Object.keys(this.changes).length === 0) this.display();
+	}
+
+	hide(): void {
+		if (Object.keys(this.changes).length > 0) new Notice('Your changes to the Spaceless settings were not saved.');
+		this.changes = {};
+		super.hide();
 	}
 
 	// The declarative settings API needs Obsidian 1.13; this works from minAppVersion.
@@ -85,6 +115,7 @@ export class SpacelessSettingTab extends PluginSettingTab {
 		const { containerEl, plugin } = this;
 		const { settings } = plugin;
 		containerEl.empty();
+		this.changes = {};
 
 		new Setting(containerEl)
 			.setName('Naming style')
@@ -93,10 +124,7 @@ export class SpacelessSettingTab extends PluginSettingTab {
 				dropdown
 					.addOptions(NAMING_STYLES)
 					.setValue(settings.namingStyle)
-					.onChange(async (value) => {
-						settings.namingStyle = value as Settings['namingStyle'];
-						await plugin.saveSettings();
-					}),
+					.onChange((value) => this.change({ namingStyle: value as Settings['namingStyle'] })),
 			);
 
 		new Setting(containerEl)
@@ -106,30 +134,21 @@ export class SpacelessSettingTab extends PluginSettingTab {
 				dropdown
 					.addOptions(APPLY_TO)
 					.setValue(settings.applyTo)
-					.onChange(async (value) => {
-						settings.applyTo = value as Settings['applyTo'];
-						await plugin.saveSettings();
-					}),
+					.onChange((value) => this.change({ applyTo: value as Settings['applyTo'] })),
 			);
 
 		new Setting(containerEl)
 			.setName('Lowercase')
 			.setDesc('Write names on disk in lowercase.')
 			.addToggle((toggle) =>
-				toggle.setValue(settings.lowercase).onChange(async (value) => {
-					settings.lowercase = value;
-					await plugin.saveSettings();
-				}),
+				toggle.setValue(settings.lowercase).onChange((value) => this.change({ lowercase: value })),
 			);
 
 		new Setting(containerEl)
 			.setName('CLI-safe cleanup')
 			.setDesc("Also clean up ( ) & ' # and !, which need quoting in a terminal.")
 			.addToggle((toggle) =>
-				toggle.setValue(settings.cliSafe).onChange(async (value) => {
-					settings.cliSafe = value;
-					await plugin.saveSettings();
-				}),
+				toggle.setValue(settings.cliSafe).onChange((value) => this.change({ cliSafe: value })),
 			);
 
 		new Setting(containerEl)
@@ -139,10 +158,7 @@ export class SpacelessSettingTab extends PluginSettingTab {
 				dropdown
 					.addOptions(ON_COLLISION)
 					.setValue(settings.onCollision)
-					.onChange(async (value) => {
-						settings.onCollision = value as Settings['onCollision'];
-						await plugin.saveSettings();
-					}),
+					.onChange((value) => this.change({ onCollision: value as Settings['onCollision'] })),
 			);
 
 		new Setting(containerEl)
@@ -152,27 +168,26 @@ export class SpacelessSettingTab extends PluginSettingTab {
 				text
 					.setPlaceholder('Templates\nWork/Archive')
 					.setValue(settings.excludedFolders.join('\n'))
-					.onChange(async (value) => {
-						settings.excludedFolders = parseFolders(value);
-						await plugin.saveSettings();
-					}),
+					.onChange((value) => this.change({ excludedFolders: parseFolders(value) })),
 			);
 
 		new Setting(containerEl)
 			.setName('Show underscores as spaces')
 			.setDesc('Also in names that already had underscores. This only changes what you see in Obsidian.')
 			.addToggle((toggle) =>
-				toggle.setValue(settings.showSpaces).onChange(async (value) => {
-					settings.showSpaces = value;
-					redrawNames(plugin.app);
-					await plugin.saveSettings();
-				}),
+				toggle.setValue(settings.showSpaces).onChange((value) => this.change({ showSpaces: value })),
 			);
 
 		new Setting(containerEl)
-			.setName('Existing files and folders')
-			.setDesc('Rename what is already in the vault. You see all changes before anything is renamed.')
-			.addButton((button) => button.setButtonText('Rename').onClick(() => void plugin.renamer.renameExisting()));
+			.setName('Save and run')
+			.setDesc(
+				'New files use the saved settings. Run Spaceless again to save and also rename the files and folders you already have. You see all changes before anything is renamed.',
+			)
+			.addButton((button) => button.setButtonText('Run Spaceless again').onClick(() => void this.runAgain()))
+			.addButton((button) => {
+				this.saveButton = button.setButtonText('Save').setCta().setDisabled(true);
+				button.onClick(() => void this.save());
+			});
 
 		new Setting(containerEl)
 			.setName('Original names')

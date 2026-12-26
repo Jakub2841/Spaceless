@@ -11,10 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Project setup.
 - The file explorer, graph view, tabs, window title and note titles show the original names of renamed files and folders. You also see and edit those names when you rename a file or folder in Obsidian.
 - New files and folders are renamed on disk to use underscores instead of spaces. Links to them are updated, and their original names are remembered.
-- Settings page.
+- Settings page with a Save button, and a button to run Spaceless again so that existing files match changed settings.
 - When a new name is already taken, Spaceless asks what to do, adds a suffix or skips the file, depending on the "On collision" setting. The question has "Yes to all" and "Do not show again".
 - Renaming can be limited to files or folders, and folders can be excluded.
-- Command and settings button to rename all existing files and folders, with a preview of the old and new names. One notification counts how many are done and left.
+- Command to rename all existing files and folders, with a preview of the old and new names. One notification counts how many are done and left.
 - Commands and settings buttons to undo the last bulk rename, or to restore all original names.
 - Underscores are shown as spaces in all names, also when Spaceless didn't rename the file. This can be turned off.
 - When Spaceless is turned on in a vault for the first time, it offers to rename the existing files and folders.
