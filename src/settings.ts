@@ -13,6 +13,7 @@ const APPLY_TO = {
 	folders: 'Folders only',
 };
 const ON_COLLISION = {
+	ask: 'Ask',
 	suffix: 'Add a number',
 	skip: 'Keep the old name',
 };
@@ -33,7 +34,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
 	applyTo: 'both',
 	lowercase: false,
 	cliSafe: false,
-	onCollision: 'skip',
+	onCollision: 'ask',
 	excludedFolders: [],
 };
 

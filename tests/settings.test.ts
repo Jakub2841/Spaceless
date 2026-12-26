@@ -5,6 +5,7 @@ import { DEFAULT_SETTINGS, parseFolders, parseSettings, type Settings } from '..
 
 // The obsidian package has types only, so give the imports something to load.
 vi.mock('obsidian', () => ({
+	Modal: class {},
 	Plugin: class {},
 	PluginSettingTab: class {},
 	Setting: class {},
