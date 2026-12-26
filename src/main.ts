@@ -38,6 +38,12 @@ export default class SpacelessPlugin extends Plugin {
 		showSpacesInTitles(this, this.getDisplayName);
 		this.renamer = new Renamer(this);
 		this.renamer.start();
+		this.app.workspace.onLayoutReady(() => {
+			if (this.loaded?.offeredRename) return;
+			this.loaded = { ...this.loaded, offeredRename: true };
+			void this.saveSettings();
+			void this.renamer.renameExisting(true);
+		});
 		this.addCommand({
 			id: 'rename-existing',
 			name: 'Rename existing files and folders',
