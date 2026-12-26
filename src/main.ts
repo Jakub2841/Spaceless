@@ -1,6 +1,9 @@
 import { debounce, Plugin } from 'obsidian';
 import {
+	editSpacesInExplorer,
+	editSpacesInRenameWindow,
 	type GetDisplayName,
+	type GetEditName,
 	redrawNames,
 	showSpacesInExplorer,
 	showSpacesInGraph,
@@ -9,6 +12,7 @@ import {
 } from './display';
 import { BatchLog, NameStore } from './nameStore';
 import { underscoresToSpaces } from './naming';
+import { baseName, isIncluded } from './plan';
 import { Renamer } from './renamer';
 import { parseSettings, type Settings, SpacelessSettingTab } from './settings';
 
@@ -38,7 +42,9 @@ export default class SpacelessPlugin extends Plugin {
 		showSpacesInExplorer(this, this.getDisplayName);
 		showSpacesInGraph(this, this.getDisplayName);
 		showSpacesInTabs(this, this.getDisplayName);
-		showSpacesInTitles(this, this.getDisplayName);
+		showSpacesInTitles(this, this.getDisplayName, this.getEditName);
+		editSpacesInExplorer(this, this.getEditName);
+		editSpacesInRenameWindow(this, this.getEditName);
 		this.renamer = new Renamer(this);
 		this.register(() => this.renamer.stop());
 		// Before this point, `create` also fires for every file that already exists.
@@ -78,6 +84,10 @@ export default class SpacelessPlugin extends Plugin {
 			batches: this.batches.toJSON(),
 		});
 	}
+
+	/** Files that Spaceless won't rename keep their disk name, or editing would put spaces in it. */
+	private readonly getEditName: GetEditName = (file) =>
+		isIncluded(file, this.settings) ? this.getDisplayName(file.path, baseName(file)) : baseName(file);
 
 	private readonly getDisplayName: GetDisplayName = (path, name) => {
 		// The graph shows attachments with their extension.

@@ -1,12 +1,21 @@
-import type { App, Events, MenuItem, Plugin, TFile, View, WorkspaceLeaf } from 'obsidian';
+import type { App, Events, FileManager, MenuItem, Plugin, TAbstractFile, TFile, View, WorkspaceLeaf } from 'obsidian';
 
 // Obsidian has no API for changing displayed names, so this file relies on
 // internals. When they are missing, names simply keep their underscores.
 
+interface ExplorerView extends View {
+	fileItems?: Record<string, ExplorerItem>;
+	fileBeingRenamed?: TAbstractFile | null;
+	startRenameFile(file: TAbstractFile): Promise<void>;
+	/** The rename box. */
+	rename?: { opts: { onSave?: (item: ExplorerItem, name: string) => Promise<string> } };
+}
+
 interface ExplorerItem {
-	file: { path: string };
+	file: TAbstractFile;
 	selfEl: HTMLElement;
 	innerEl: HTMLElement;
+	getTitle(): string;
 	updateTitle(): void;
 }
 
@@ -36,6 +45,8 @@ interface Leaf extends WorkspaceLeaf {
 
 interface TitledView extends View {
 	file?: TFile | null;
+	/** The folders before the title in the view header. */
+	titleParentEl?: HTMLElement;
 	/** The title in the view header. */
 	titleEl?: HTMLElement;
 	/** The title above a note. */
@@ -46,6 +57,17 @@ interface TitledView extends View {
 export type GetDisplayName = (path: string, name: string) => string;
 
 /**
+ * Returns the name to show while the user edits it. Obsidian renames the file to
+ * the edited text, so when that is still this name, it must get the disk name.
+ */
+export type GetEditName = (file: TAbstractFile) => string;
+
+function isSameName(text: string, name: string): boolean {
+	// A space typed at the end of an editable element can be a non-breaking one.
+	return text.replace(/\u00a0/g, ' ').trim() === name.trim();
+}
+
+/**
  * Runs `callback` after every call to `target[method]`; what it returns becomes
  * the result. Undone when the plugin unloads. `refresh` redraws what is already
  * on screen, and runs after both patching and undoing.
@@ -54,14 +76,14 @@ export function patchAfter<K extends string, T extends Record<K, (...args: never
 	plugin: Pick<Plugin, 'register'>,
 	target: T,
 	method: K,
-	callback: (self: T, result: ReturnType<T[K]>) => ReturnType<T[K]>,
+	callback: (self: T, result: ReturnType<T[K]>, args: Parameters<T[K]>) => ReturnType<T[K]>,
 	refresh: () => void,
 ): void {
 	const original = target[method];
 	let active = true;
 	const replacement = function (this: T, ...args: never[]) {
 		const result = original.apply(this, args) as ReturnType<T[K]>;
-		return active ? callback(this, result) : result;
+		return active ? callback(this, result, args as Parameters<T[K]>) : result;
 	} as T[K];
 	target[method] = replacement;
 	refresh();
@@ -87,7 +109,7 @@ function patchWhenAvailable(plugin: Plugin, patch: () => boolean): void {
 
 function getExplorerItems(app: App): ExplorerItem[] {
 	return app.workspace.getLeavesOfType('file-explorer').flatMap((leaf) => {
-		const { fileItems } = leaf.view as { fileItems?: Record<string, ExplorerItem> };
+		const { fileItems } = leaf.view as ExplorerView;
 		return Object.values(fileItems ?? {});
 	});
 }
@@ -112,7 +134,7 @@ function findBasePrototype(item: ExplorerItem): ExplorerItem | null {
 
 /**
  * Only the drawn label changes. getTitle() must keep returning the disk name,
- * because Obsidian fills the rename box with it and saves that on blur.
+ * because Obsidian also uses it for sorting and renaming.
  */
 export function showSpacesInExplorer(plugin: Plugin, getDisplayName: GetDisplayName): void {
 	patchWhenAvailable(plugin, () => {
@@ -132,6 +154,70 @@ export function showSpacesInExplorer(plugin: Plugin, getDisplayName: GetDisplayN
 		);
 		return true;
 	});
+}
+
+/** Fills the rename box of the file explorer with the shown name. */
+export function editSpacesInExplorer(plugin: Plugin, getEditName: GetEditName): void {
+	const wrapped = new WeakSet<ExplorerView>();
+	/** Returns false when this Obsidian version saves in a way we don't know. */
+	const wrapSave = (view: ExplorerView): boolean => {
+		if (wrapped.has(view)) return true;
+		const opts = view.rename?.opts;
+		const original = opts?.onSave;
+		if (!opts || !original) return false;
+		opts.onSave = (item, name) => original.call(opts, item, isSameName(name, getEditName(item.file)) ? item.getTitle() : name);
+		wrapped.add(view);
+		plugin.register(() => (opts.onSave = original));
+		return true;
+	};
+
+	patchWhenAvailable(plugin, () => {
+		const view = plugin.app.workspace.getLeavesOfType('file-explorer')[0]?.view as ExplorerView | undefined;
+		if (!view?.startRenameFile) return false;
+		patchAfter(
+			plugin,
+			Object.getPrototypeOf(view) as ExplorerView,
+			'startRenameFile',
+			async (self, started) => {
+				await started;
+				const file = self.fileBeingRenamed;
+				const item = file && self.fileItems?.[file.path];
+				if (!item || !wrapSave(self)) return;
+				item.innerEl.textContent = getEditName(file);
+				item.innerEl.win.getSelection()?.selectAllChildren(item.innerEl);
+			},
+			() => {},
+		);
+		return true;
+	});
+}
+
+/** Fills the window that asks for a new name, such as "Rename" in the menu of a tab, with the shown name. */
+export function editSpacesInRenameWindow(plugin: Plugin, getEditName: GetEditName): void {
+	const fileManager = plugin.app.fileManager as FileManager & { promptForFileRename?(file: TFile): Promise<void> };
+	if (!fileManager.promptForFileRename) return;
+	patchAfter(
+		plugin,
+		fileManager as FileManager & { promptForFileRename(file: TFile): Promise<void> },
+		'promptForFileRename',
+		(_, opened, [file]) => {
+			const modalEl = [...activeDocument.querySelectorAll<HTMLElement>('.mod-file-rename')].pop();
+			const input = modalEl?.querySelector('textarea');
+			if (!modalEl || !input || input.value !== file.basename) return opened;
+			input.value = getEditName(file);
+			input.select();
+			const useDiskName = () => {
+				if (isSameName(input.value, getEditName(file))) input.value = file.basename;
+			};
+			// Capturing, to run before Obsidian reads the text.
+			modalEl.addEventListener('keypress', ({ key }) => key === 'Enter' && useDiskName(), { capture: true });
+			modalEl.addEventListener('click', ({ target }) => (target as HTMLElement).closest('.mod-cta') && useDiskName(), {
+				capture: true,
+			});
+			return opened;
+		},
+		() => {},
+	);
 }
 
 function getGraphRenderers(app: App): GraphRenderer[] {
@@ -267,10 +353,10 @@ function setTitleText(el: HTMLElement, text: string): void {
 }
 
 /**
- * The titles in the view header and above a note. Both are editable, and Obsidian
- * renames the file to their text on blur, so they hold the disk name while focused.
+ * The titles in the view header and above a note, and the folders in the header.
+ * Both titles are editable, and Obsidian renames the file to their text on Enter and blur.
  */
-export function showSpacesInTitles(plugin: Plugin, getDisplayName: GetDisplayName): void {
+export function showSpacesInTitles(plugin: Plugin, getDisplayName: GetDisplayName, getEditName: GetEditName): void {
 	const unload = new AbortController();
 	const { signal } = unload;
 	const guarded = new WeakSet<HTMLElement>();
@@ -279,7 +365,17 @@ export function showSpacesInTitles(plugin: Plugin, getDisplayName: GetDisplayNam
 		if (guarded.has(el)) return;
 		guarded.add(el);
 		// Capturing, to run before Obsidian's own listener, which starts the undo history.
-		el.addEventListener('focus', () => view.file && setTitleText(el, view.file.basename), { capture: true, signal });
+		el.addEventListener('focus', () => view.file && setTitleText(el, getEditName(view.file)), { capture: true, signal });
+		// Also capturing, to run before Obsidian reads the text.
+		const useDiskName = () => {
+			const { file } = view;
+			if (file && isSameName(el.textContent ?? '', getEditName(file))) setTitleText(el, file.basename);
+		};
+		el.addEventListener('keydown', ({ key, isComposing }) => key === 'Enter' && !isComposing && useDiskName(), {
+			capture: true,
+			signal,
+		});
+		el.addEventListener('blur', useDiskName, { capture: true, signal });
 		// Delayed, because Obsidian must read the text on blur first.
 		el.addEventListener('blur', () => window.setTimeout(() => drawTitles(view)), { signal });
 	};
@@ -296,6 +392,18 @@ export function showSpacesInTitles(plugin: Plugin, getDisplayName: GetDisplayNam
 		};
 		draw(titleEl, view.getDisplayText());
 		draw(inlineTitleEl, file.basename);
+		drawFolders(view, file);
+	};
+
+	const drawFolders = ({ titleParentEl }: TitledView, file: TFile) => {
+		const folders = file.parent?.path.split('/') ?? [];
+		const els = titleParentEl?.querySelectorAll('.view-header-breadcrumb') ?? [];
+		// Files outside the vault show their full path, which is not ours to change.
+		if (els.length !== folders.length) return;
+		els.forEach((el, i) => {
+			const name = folders[i] ?? '';
+			el.textContent = signal.aborted ? name : getDisplayName(folders.slice(0, i + 1).join('/'), name);
+		});
 	};
 
 	const redrawTitles = () => getLeaves(plugin.app).forEach(({ view }) => drawTitles(view));

@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - Project setup.
-- The file explorer, graph view, tabs, window title and note titles show the original names of renamed files and folders. While you edit a title it shows the real name on disk.
+- The file explorer, graph view, tabs, window title and note titles show the original names of renamed files and folders. You also see and edit those names when you rename a file or folder in Obsidian.
 - New files and folders are renamed on disk to use underscores instead of spaces. Links to them are updated, and their original names are remembered.
 - Settings page.
 - When a new name is already taken, Spaceless asks what to do, adds a suffix or skips the file, depending on the "On collision" setting. The question has "Yes to all" and "Do not show again".
