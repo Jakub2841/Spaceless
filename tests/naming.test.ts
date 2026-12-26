@@ -14,7 +14,7 @@ test.each([
 	['_My Note', '_My_Note'],
 	['.My Note', '.My_Note'],
 ])('underscores: turns "%s" into "%s"', (name, diskName) => {
-	expect(toDiskName(name, { namingStyle: 'underscores' })).toBe(diskName);
+	expect(toDiskName(name, { namingStyle: 'underscores', cliSafe: false })).toBe(diskName);
 });
 
 test.each([
@@ -28,7 +28,7 @@ test.each([
 	// Only separators: kept, because the name must not become empty.
 	['- -', '- -'],
 ])('kebab-case: turns "%s" into "%s"', (name, diskName) => {
-	expect(toDiskName(name, { namingStyle: 'kebab-case' })).toBe(diskName);
+	expect(toDiskName(name, { namingStyle: 'kebab-case', cliSafe: false })).toBe(diskName);
 });
 
 test.each([
@@ -40,13 +40,34 @@ test.each([
 	['_My Note', '_myNote'],
 	['.My Note', '.myNote'],
 ])('camelCase: turns "%s" into "%s"', (name, diskName) => {
-	expect(toDiskName(name, { namingStyle: 'camelCase' })).toBe(diskName);
+	expect(toDiskName(name, { namingStyle: 'camelCase', cliSafe: false })).toBe(diskName);
 });
 
 describe.each(NAMING_STYLES)('%s', (namingStyle) => {
 	test.each(['MyNote', 'ESPService', 'my_script', '__init__', 'my-self-hosted-app', 'a--b', 'Café'])('leaves "%s" alone', (name) => {
-		expect(toDiskName(name, { namingStyle })).toBe(name);
+		expect(toDiskName(name, { namingStyle, cliSafe: false })).toBe(name);
+		expect(toDiskName(name, { namingStyle, cliSafe: true })).toBe(name);
 	});
+});
+
+test.each([
+	["Don't stop", 'Dont_stop', 'dont-stop', 'dontStop'],
+	['It’s Fine', 'Its_Fine', 'its-fine', 'itsFine'],
+	['Q&A (draft) #1', 'Q_A_draft_1', 'q-a-draft-1', 'qADraft1'],
+	['Hello World!', 'Hello_World', 'hello-world', 'helloWorld'],
+	['C#', 'C', 'c', 'c'],
+	// Only special characters: kept, because the name must not become empty.
+	["(&'#!)", "(&'#!)", "(&'#!)", "(&'#!)"],
+	["'", "'", "'", "'"],
+])('cliSafe: cleans up "%s"', (name, underscores, kebabCase, camelCase) => {
+	expect(toDiskName(name, { namingStyle: 'underscores', cliSafe: true })).toBe(underscores);
+	expect(toDiskName(name, { namingStyle: 'kebab-case', cliSafe: true })).toBe(kebabCase);
+	expect(toDiskName(name, { namingStyle: 'camelCase', cliSafe: true })).toBe(camelCase);
+});
+
+test('keeps special characters when cliSafe is off', () => {
+	expect(toDiskName("Don't (Q&A) #1!", { namingStyle: 'underscores', cliSafe: false })).toBe("Don't_(Q&A)_#1!");
+	expect(toDiskName('Q&A', { namingStyle: 'kebab-case', cliSafe: false })).toBe('Q&A');
 });
 
 // The plugin sees its own renames, so a second conversion must not cause another one.
@@ -78,10 +99,12 @@ const VARIED_NAMES = [
 	'( ) - !',
 ];
 
-test.each(NAMING_STYLES)('%s: converting twice changes nothing more', (namingStyle) => {
+const ALL_OPTIONS = NAMING_STYLES.flatMap((namingStyle) => [true, false].map((cliSafe) => ({ namingStyle, cliSafe })));
+
+test.each(ALL_OPTIONS)('converting twice changes nothing more: %o', (options) => {
 	for (const name of VARIED_NAMES) {
-		const once = toDiskName(name, { namingStyle });
+		const once = toDiskName(name, options);
 		expect(once).not.toBe('');
-		expect(toDiskName(once, { namingStyle })).toBe(once);
+		expect(toDiskName(once, options)).toBe(once);
 	}
 });
