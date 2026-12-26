@@ -211,7 +211,7 @@ export class Renamer {
 				try {
 					const extension = file.name.slice(from.length);
 					// Fails when something else has this name, so it never overwrites.
-					await app.vault.rename(file, normalizePath(`${file.parent?.path ?? ''}/${to}${extension}`));
+					await this.renameOnDisk(file, normalizePath(`${file.parent?.path ?? ''}/${to}${extension}`));
 					count++;
 				} catch (error) {
 					console.error(`Spaceless: could not rename ${file.path}`, error);
@@ -226,6 +226,23 @@ export class Renamer {
 		// Obsidian asks about them only once.
 		await (app.fileManager as FileManager & LinkUpdater).runAsyncLinkUpdate(renameAll);
 		return count;
+	}
+
+	/**
+	 * Windows refuses to rename a folder while a file in it is open, which happens
+	 * when Obsidian is still reading the files that were just renamed. So try again.
+	 */
+	private async renameOnDisk(file: TAbstractFile, newPath: string): Promise<void> {
+		for (let attempt = 1; ; attempt++) {
+			try {
+				await this.plugin.app.vault.rename(file, newPath);
+				return;
+			} catch (error) {
+				const { code } = error as { code?: string };
+				if (!['EPERM', 'EBUSY', 'EACCES'].includes(code ?? '') || attempt === 20) throw error;
+				await sleep(250);
+			}
+		}
 	}
 
 	/** Obsidian only updates links that are saved, so a link typed just now would break. */
