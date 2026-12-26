@@ -29,7 +29,7 @@ export function planRenames(
 	const plan: PlannedRename[] = [];
 	for (const file of files) {
 		// Only the vault itself has no parent.
-		if (!file.parent) continue;
+		if (!file.parent || !isIncluded(file, settings)) continue;
 		const from = baseName(file);
 		const extension = file.name.slice(from.length);
 		const displayName = getDisplayName(file);
@@ -53,6 +53,11 @@ export function planRenames(
 		plan.push({ file, from, to, displayName, taken: to !== wanted });
 	}
 	return plan;
+}
+
+/** Whether the settings allow renaming this file or folder. */
+function isIncluded(file: TAbstractFile, { applyTo }: Settings): boolean {
+	return applyTo === 'both' || (applyTo === 'files') === file instanceof TFile;
 }
 
 function addNumber(name: string, number: number, namingStyle: Settings['namingStyle']): string {

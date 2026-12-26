@@ -60,6 +60,11 @@ test('never hides a file', () => {
 	expect(plan(['(.hidden).md'], { cliSafe: true })).toEqual([]);
 });
 
+test('renames only files or only folders', () => {
+	expect(plan(['My Note.md', 'My Folder'], { applyTo: 'files' })).toEqual(['My Note.md -> My_Note']);
+	expect(plan(['My Note.md', 'My Folder'], { applyTo: 'folders' })).toEqual(['My Folder -> My_Folder']);
+});
+
 test('skips the vault itself', () => {
 	expect(planRenames([{ name: 'My Vault', parent: null } as TAbstractFile], baseName, DEFAULT_SETTINGS)).toEqual([]);
 });
