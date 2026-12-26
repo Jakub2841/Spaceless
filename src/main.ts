@@ -1,4 +1,4 @@
-import { debounce, Plugin } from 'obsidian';
+import { debounce, normalizePath, Plugin } from 'obsidian';
 import {
 	editSpacesInExplorer,
 	editSpacesInRenameWindow,
@@ -12,22 +12,27 @@ import {
 } from './display';
 import { BatchLog, NameStore } from './nameStore';
 import { underscoresToSpaces } from './naming';
+import { OnboardingModal } from './onboardingModal';
 import { baseName, isIncluded } from './plan';
 import { Renamer } from './renamer';
 import { parseSettings, type Settings, SpacelessSettingTab } from './settings';
 
 export default class SpacelessPlugin extends Plugin {
 	settings!: Settings;
+	/** Whether the user has chosen their settings. Nothing is renamed before that. */
+	onboarded = false;
 	names!: NameStore;
 	/** The bulk renames that can be undone. */
 	batches!: BatchLog;
 	renamer!: Renamer;
 	/** data.json as it was loaded, so that keys we don't know are kept. */
 	private loaded: Record<string, unknown> | null = null;
+	private saving = Promise.resolve();
 
 	async onload() {
-		this.loaded = (await this.loadData()) as Record<string, unknown> | null;
+		this.loaded = await this.loadSaved();
 		this.settings = parseSettings(this.loaded?.settings);
+		this.onboarded = this.loaded?.onboarded === true;
 		// Delayed a little, because renaming a folder or many files changes many names at once.
 		const onNamesChange = debounce(() => {
 			void this.saveSettings();
@@ -53,15 +58,12 @@ export default class SpacelessPlugin extends Plugin {
 			this.registerEvent(vault.on('create', (file) => this.renamer.add(file)));
 			this.registerEvent(vault.on('rename', (file, oldPath) => this.renamer.onRename(file, oldPath)));
 			this.registerEvent(vault.on('delete', (file) => this.renamer.onDelete(file)));
-			if (this.loaded?.offeredRename) return;
-			this.loaded = { ...this.loaded, offeredRename: true };
-			void this.saveSettings();
-			void this.renamer.renameExisting(true);
+			if (!this.onboarded) void this.startOnboarding();
 		});
 		this.addCommand({
 			id: 'rename-existing',
 			name: 'Rename existing files and folders',
-			callback: () => void this.renamer.renameExisting(),
+			callback: () => void (this.onboarded ? this.renamer.renameExisting() : this.startOnboarding()),
 		});
 		this.addCommand({
 			id: 'undo-bulk-rename',
@@ -75,14 +77,65 @@ export default class SpacelessPlugin extends Plugin {
 		});
 	}
 
-	/** Always writes everything together, so that nothing overwrites the rest. */
-	async saveSettings() {
-		await this.saveData({
+	/** `changes` can hold choices that are not saved yet. Resolves to whether the user finished it. */
+	startOnboarding(changes: Partial<Settings> = {}): Promise<boolean> {
+		const modal = new OnboardingModal(this, changes);
+		this.register(() => modal.close());
+		return modal.ask();
+	}
+
+	/** Saves settings the user has chosen, after which Spaceless may rename files. */
+	async applySettings(changes: Partial<Settings>) {
+		Object.assign(this.settings, changes);
+		this.onboarded = true;
+		redrawNames(this.app);
+		await this.saveSettings();
+	}
+
+	private get backupPath(): string {
+		return normalizePath(`${this.manifest.dir}/data.backup.json`);
+	}
+
+	private async loadSaved(): Promise<Record<string, unknown> | null> {
+		const saved = (await this.loadData()) as Record<string, unknown> | null | undefined;
+		// null when there is no file yet, and undefined when it can't be read.
+		if (saved !== undefined) return saved;
+		try {
+			const backup = JSON.parse(await this.app.vault.adapter.read(this.backupPath)) as Record<string, unknown>;
+			// Repaired before the next save writes to the backup, so that there is always one complete file.
+			await this.saveData(backup);
+			return backup;
+		} catch (error) {
+			console.error('Spaceless: could not read the saved data or its backup', error);
+			return null;
+		}
+	}
+
+	/**
+	 * Always writes everything together, so that nothing overwrites the rest. Closing
+	 * Obsidian while it writes leaves an empty file, which would lose all original
+	 * names. So a backup is written first, and never at the same time.
+	 */
+	saveSettings(): Promise<void> {
+		const save = async () => {
+			const data = this.toData();
+			await this.app.vault.adapter.write(this.backupPath, JSON.stringify(data));
+			await this.saveData(data);
+		};
+		const saved = this.saving.then(save);
+		// A failed save must not block the next one.
+		this.saving = saved.catch(() => {});
+		return saved;
+	}
+
+	private toData(): Record<string, unknown> {
+		return {
 			...this.loaded,
+			onboarded: this.onboarded,
 			settings: this.settings,
 			names: this.names.toJSON(),
 			batches: this.batches.toJSON(),
-		});
+		};
 	}
 
 	/** Files that Spaceless won't rename keep their disk name, or editing would put spaces in it. */

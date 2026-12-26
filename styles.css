@@ -8,3 +8,17 @@
 .spaceless-preview-note {
 	color: var(--text-muted);
 }
+
+.spaceless-step {
+	margin-top: 0;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.spaceless-example {
+	padding: var(--size-4-2) var(--size-4-3);
+	border-radius: var(--radius-m);
+	background-color: var(--background-secondary);
+	font-family: var(--font-monospace);
+	overflow-wrap: anywhere;
+}

@@ -17,7 +17,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Command to rename all existing files and folders, with a preview of the old and new names. One notification counts how many are done and left.
 - Commands and settings buttons to undo the last bulk rename, or to restore all original names.
 - Underscores are shown as spaces in all names, also when Spaceless didn't rename the file. This can be turned off.
-- When Spaceless is turned on in a vault for the first time, it offers to rename the existing files and folders.
+- A backup of the original names, used when Obsidian was closed while saving them.
+- Onboarding that asks for your preferences the first time Spaceless is turned on in a vault, before anything is renamed. It can be opened again from the settings.
 - Kebab-case and camelCase naming styles.
 - Optional cleanup of ( ) & ' # and !.
 - Optional lowercase names.
