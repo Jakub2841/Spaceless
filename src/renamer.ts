@@ -78,11 +78,13 @@ export class Renamer {
 	}
 
 	private async rename(file: TAbstractFile): Promise<void> {
-		const { app } = this.plugin;
+		const { app, settings } = this.plugin;
 		const oldPath = file.path;
 		const displayName = file instanceof TFile ? file.basename : file.name;
-		const diskName = toDiskName(displayName);
+		const diskName = toDiskName(displayName, settings);
 		if (diskName === displayName) return;
+		// "(.a)" can become ".a", which Obsidian would hide.
+		if (diskName.startsWith('.') && !displayName.startsWith('.')) return;
 
 		const extension = file.name.slice(displayName.length);
 		const newPath = normalizePath(`${file.parent?.path ?? ''}/${diskName}${extension}`);
