@@ -1,1 +1,10 @@
-/* Styles for the settings page and rename preview. */
+.spaceless-preview {
+	max-height: 50vh;
+	overflow-y: auto;
+	overflow-wrap: anywhere;
+	user-select: text;
+}
+
+.spaceless-preview-note {
+	color: var(--text-muted);
+}

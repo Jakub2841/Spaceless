@@ -152,5 +152,10 @@ export class SpacelessSettingTab extends PluginSettingTab {
 						await plugin.saveSettings();
 					}),
 			);
+
+		new Setting(containerEl)
+			.setName('Existing files and folders')
+			.setDesc('Rename what is already in the vault. You see all changes before anything is renamed.')
+			.addButton((button) => button.setButtonText('Rename').onClick(() => void plugin.renamer.renameExisting()));
 	}
 }
