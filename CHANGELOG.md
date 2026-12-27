@@ -16,6 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Renaming can be limited to files or folders, and folders can be excluded.
 - Command to rename all existing files and folders, with a preview of the old and new names. One notification counts how many are done and left.
 - Commands and settings buttons to undo the last bulk rename, or to restore all original names.
+- The quick switcher and link suggestions show and search names with spaces. A note chosen from the link suggestions gets its name with spaces as the link text.
+- Links typed with spaces, such as `[[My Note]]`, find the renamed note while Spaceless is on.
 - Underscores are shown as spaces in all names, also when Spaceless didn't rename the file. This can be turned off.
 - A backup of the original names, used when Obsidian was closed while saving them.
 - Onboarding that asks for your preferences the first time Spaceless is turned on in a vault, before anything is renamed. It can be opened again from the settings.

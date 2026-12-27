@@ -1,6 +1,8 @@
 import { expect, test, vi } from 'vitest';
 import { patchAfter } from '../src/display';
 
+vi.mock('obsidian', () => ({ prepareFuzzySearch: vi.fn(), renderMatches: vi.fn(), debounce: vi.fn() }));
+
 function setup() {
 	const undo: (() => unknown)[] = [];
 	const plugin = { register: (callback: () => unknown) => void undo.push(callback) };

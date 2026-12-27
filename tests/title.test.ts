@@ -1,5 +1,7 @@
-import { expect, test } from 'vitest';
-import { toDisplayTitle } from '../src/display';
+import { expect, test, vi } from 'vitest';
+import { searchPath, toDisplayPath, toDisplayTitle } from '../src/display';
+
+vi.mock('obsidian', () => ({ prepareFuzzySearch: vi.fn(), renderMatches: vi.fn(), debounce: vi.fn() }));
 
 type Leaf = Parameters<typeof toDisplayTitle>[0];
 
@@ -27,4 +29,22 @@ test('finds the file of a background tab in its saved state', () => {
 		getViewState: () => ({ type: 'markdown', state: { file: file.path } }),
 	};
 	expect(show(leaf, 'My_Note')).toBe('My Note (Work_Stuff/My_Note.md)');
+});
+
+test('shows every folder of a path, and only the extension of notes is left out', () => {
+	const spaces = (_: string, name: string) => name.replace(/_/g, ' ');
+	const path = (path: string, basename: string, extension: string) =>
+		toDisplayPath({ path, basename, extension } as Parameters<typeof toDisplayPath>[0], spaces);
+	expect(path('My_Work/Side_Job/My_Note.md', 'My_Note', 'md')).toBe('My Work/Side Job/My Note');
+	expect(path('My_Image.png', 'My_Image', 'png')).toBe('My Image.png');
+});
+
+test('highlights a match in the name before one in the folders', () => {
+	const search = (text: string) => {
+		const at = text.indexOf('no');
+		return at < 0 ? null : { score: 0, matches: [[at, at + 2] as [number, number]] };
+	};
+	expect(searchPath(search, 'no/note')).toEqual({ score: 0, matches: [[3, 5]] });
+	expect(searchPath(search, 'no/plan')).toEqual({ score: -1, matches: [[0, 2]] });
+	expect(searchPath(search, 'a/plan')).toBeNull();
 });
