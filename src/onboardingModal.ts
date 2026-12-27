@@ -54,7 +54,8 @@ export class OnboardingModal extends Modal {
 
 	private showRows(keys: (keyof Settings)[], onChange = () => {}): void {
 		for (const key of keys) {
-			SETTING_ROWS[key](this.contentEl, this.draft, (change) => {
+			const { name, desc, addControl } = SETTING_ROWS[key];
+			addControl(new Setting(this.contentEl).setName(name).setDesc(desc), this.draft, (change) => {
 				Object.assign(this.changes, change);
 				onChange();
 			});
