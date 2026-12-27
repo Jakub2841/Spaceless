@@ -11,7 +11,8 @@ export function toDiskName(name: string, options: Pick<Settings, 'namingStyle' |
 
 /** Shows single underscores between other characters as spaces, so `__init__` stays as it is. */
 export function underscoresToSpaces(name: string): string {
-	return name.replace(/(?<=[^_])_(?=[^_])/g, ' ');
+	// Without a lookbehind, because iOS before 16.4 doesn't support those.
+	return name.replace(/([^_])_(?=[^_])/g, '$1 ');
 }
 
 function replaceCharacters(name: string, { namingStyle, cliSafe }: Pick<Settings, 'namingStyle' | 'cliSafe'>): string {

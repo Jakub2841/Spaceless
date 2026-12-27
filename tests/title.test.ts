@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import { searchPath, toDisplayPath, toDisplayTitle } from '../src/display';
 
-vi.mock('obsidian', () => ({ prepareFuzzySearch: vi.fn(), renderMatches: vi.fn(), debounce: vi.fn() }));
+vi.mock('obsidian', () => ({ prepareFuzzySearch: vi.fn(), debounce: vi.fn() }));
 
 type Leaf = Parameters<typeof toDisplayTitle>[0];
 

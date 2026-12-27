@@ -7,7 +7,6 @@ import {
 	type MenuItem,
 	type Plugin,
 	prepareFuzzySearch,
-	renderMatches,
 	type SearchResult,
 	type TAbstractFile,
 	type TFile,
@@ -83,7 +82,7 @@ function isSameName(text: string, name: string): boolean {
 }
 
 /** Replaces `target[method]`, and puts it back when the plugin unloads. */
-export function patchMethod<K extends string, T extends Record<K, (...args: never[]) => unknown>>(
+export function patchMethod<K extends string | symbol, T extends Record<K, (...args: never[]) => unknown>>(
 	plugin: Pick<Plugin, 'register'>,
 	target: T,
 	method: K,
@@ -109,7 +108,7 @@ export function patchMethod<K extends string, T extends Record<K, (...args: neve
  * the result. Undone when the plugin unloads. `refresh` redraws what is already
  * on screen, and runs after both patching and undoing.
  */
-export function patchAfter<K extends string, T extends Record<K, (...args: never[]) => unknown>>(
+export function patchAfter<K extends string | symbol, T extends Record<K, (...args: never[]) => unknown>>(
 	plugin: Pick<Plugin, 'register'>,
 	target: T,
 	method: K,
@@ -459,12 +458,17 @@ export function showSpacesInTitles(plugin: Plugin, getDisplayName: GetDisplayNam
 	});
 }
 
+/** The path of a folder the way it is shown. */
+export function toDisplayFolder(path: string, getDisplayName: GetDisplayName): string {
+	const parts = path.split('/');
+	return parts.map((name, i) => getDisplayName(parts.slice(0, i + 1).join('/'), name)).join('/');
+}
+
 /** The vault path the way it is shown: every folder and the file with spaces, and notes without .md. */
 export function toDisplayPath({ path, basename, extension }: TFile, getDisplayName: GetDisplayName): string {
-	const parts = path.split('/');
-	const shown = parts.slice(0, -1).map((name, i) => getDisplayName(parts.slice(0, i + 1).join('/'), name));
+	const folder = path.slice(0, Math.max(0, path.lastIndexOf('/')));
 	const name = getDisplayName(path, basename);
-	return [...shown, extension === 'md' ? name : `${name}.${extension}`].join('/');
+	return (folder && `${toDisplayFolder(folder, getDisplayName)}/`) + (extension === 'md' ? name : `${name}.${extension}`);
 }
 
 function toDiskPath({ path, extension }: TFile): string {
@@ -490,7 +494,13 @@ interface Switcher {
 	shouldShowNonImageAttachments: boolean;
 	shouldShowAllTypes: boolean;
 	getSuggestions(query: string): SwitcherItem[];
-	renderSuggestion(item: SwitcherItem | null, el: HTMLElement): void;
+}
+
+interface SwitcherRow {
+	title: string;
+	/** The smaller text below the title. */
+	note?: string;
+	matches?: SearchResult['matches'];
 }
 
 interface FileTypes {
@@ -527,28 +537,18 @@ export function showSpacesInSwitcher(plugin: Plugin, getDisplayName: GetDisplayN
 	const { internalPlugins } = app as App & {
 		internalPlugins?: { plugins?: { switcher?: { instance?: { QuickSwitcherModal?: { prototype: Switcher } } } } };
 	};
-	const drawRow = (item: SwitcherItem | null, el: HTMLElement) => {
-		const titleEl = el.querySelector<HTMLElement>('.suggestion-title');
-		const noteEl = el.querySelector<HTMLElement>('.suggestion-note');
-		if (item?.type === 'file' && item.file && titleEl) {
-			titleEl.empty();
-			renderMatches(titleEl, toDisplayPath(item.file, getDisplayName), item.match?.matches ?? null);
-		} else if (item?.type === 'alias' && item.file) {
-			noteEl?.setText(toDisplayPath(item.file, getDisplayName));
-		} else if (item?.type === 'bookmark' && item.item?.type === 'file') {
-			const file = app.vault.getFileByPath(item.item.path ?? '');
-			if (!file) return;
-			if (noteEl) noteEl.setText((noteEl.textContent ?? '').replace(toDiskPath(file), () => toDisplayPath(file, getDisplayName)));
-			const name = getDisplayName(file.path, file.basename);
-			// Without its own title, a bookmark is called after the file.
-			if (!item.item.title && name !== file.basename) {
-				const title = item.bookmarkPath ?? '';
-				const start = title.lastIndexOf(file.basename);
-				if (start >= 0) titleEl?.setText(title.slice(0, start) + name + title.slice(start + file.basename.length));
-			}
-		}
+	const describe = (item: SwitcherItem | null, row: SwitcherRow): SwitcherRow => {
+		if (item?.type === 'file' && item.file) return { ...row, title: toDisplayPath(item.file, getDisplayName) };
+		if (item?.type === 'alias' && item.file) return { ...row, note: toDisplayPath(item.file, getDisplayName) };
+		const file = item?.type === 'bookmark' && item.item?.type === 'file' && app.vault.getFileByPath(item.item.path ?? '');
+		if (!file) return row;
+		const note = row.note?.replace(toDiskPath(file), () => toDisplayPath(file, getDisplayName));
+		const name = getDisplayName(file.path, file.basename);
+		// Without its own title, a bookmark is called after the file.
+		const start = item.item?.title || name === file.basename ? -1 : row.title.lastIndexOf(file.basename);
+		if (start < 0) return { ...row, note };
+		return { ...row, note, title: row.title.slice(0, start) + name + row.title.slice(start + file.basename.length), matches: [] };
 	};
-	const wrapped = new WeakSet<Switcher>();
 
 	// Obsidian loads its own quick switcher after the plugins.
 	patchWhenAvailable(plugin, () => {
@@ -556,20 +556,21 @@ export function showSpacesInSwitcher(plugin: Plugin, getDisplayName: GetDisplayN
 		while (proto && !Object.hasOwn(proto, 'getSuggestions')) proto = Object.getPrototypeOf(proto) as Switcher | undefined;
 		if (!proto) return false;
 
+		// Describes a row for both the list Obsidian draws and the one phones can draw themselves.
+		const describeRow = Object.getOwnPropertySymbols(proto).find(({ description }) => description === 'describePromptRow');
+		if (!describeRow) return true;
+		patchAfter(
+			plugin,
+			proto as unknown as Record<symbol, (item: SwitcherItem | null) => SwitcherRow>,
+			describeRow,
+			(_, row, [item]) => describe(item, row),
+			() => {},
+		);
 		patchAfter(
 			plugin,
 			proto,
 			'getSuggestions',
 			(self, items, [text]) => {
-				// Not patched on the class, because every window can set its own when it is created.
-				if (!wrapped.has(self)) {
-					wrapped.add(self);
-					const render = self.renderSuggestion.bind(self);
-					self.renderSuggestion = (item, el) => {
-						render(item, el);
-						drawRow(item, el);
-					};
-				}
 				const query = text.trim();
 				// Then it lists the recent files.
 				if (!query) return items;
@@ -612,7 +613,7 @@ interface LinkItem extends LinkEntry {
 interface LinkSuggestManager {
 	/** The files and aliases to search in, kept while the list is open. */
 	fileSuggestions: LinkEntry[] | null;
-	getFileSuggestions(runnable: unknown, query: string): Promise<LinkItem[]>;
+	getFileSuggestions(runnable: { isCancelled(): boolean }, query: string): Promise<LinkItem[]>;
 }
 
 interface LinkSuggest {
@@ -646,7 +647,7 @@ export function showSpacesInLinkSuggestions(plugin: Plugin, getDisplayName: GetD
 		const shown = self.fileSuggestions ?? cache.getLinkSuggestions?.().map(toShown) ?? [];
 		const items = await searchIn(shown);
 		// Typing the name on disk works too, but there is nothing to highlight then.
-		if (!/[_-]/.test(query)) return items;
+		if (!/[_-]/.test(query) || runnable.isCancelled()) return items;
 		const found = new Set(items.map(({ file }) => file));
 		const others = shown.flatMap(({ file, alias }) => (file && !alias && !found.has(file) ? [{ file, path: toDiskPath(file) }] : []));
 		const byDiskName = searchIn(others);
