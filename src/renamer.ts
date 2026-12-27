@@ -1,5 +1,6 @@
 import { debounce, type FileManager, MarkdownView, normalizePath, Notice, type TAbstractFile } from 'obsidian';
 import type SpacelessPlugin from './main';
+import { followInObsidianSettings, isDailyNote } from './obsidianSettings';
 import { baseName, deepestFirst, isTaken, isWithin, type PlannedRename, planRenames, planRestore } from './plan';
 import { PreviewModal } from './previewModal';
 import { TakenModal } from './takenModal';
@@ -19,9 +20,12 @@ type RenameKind = 'automatic' | 'bulk' | 'undo' | 'restore';
 /** Renames files and folders on disk, and keeps the display names up to date. */
 export class Renamer {
 	private readonly pending = new Set<TAbstractFile>();
+	/** The new files that are being renamed right now. */
+	private renamingNew: TAbstractFile[] = [];
 	private readonly schedule = debounce(() => void this.run(), DELAY_MS, true);
 	private running = false;
 	private stopped = false;
+	private work: Promise<unknown> = Promise.resolve();
 	/** The rename Spaceless is doing right now. */
 	private current: { item: PlannedRename; kind: RenameKind } | null = null;
 
@@ -30,6 +34,18 @@ export class Renamer {
 	stop(): void {
 		this.stopped = true;
 		this.schedule.cancel();
+	}
+
+	/** For when Obsidian closes: finishes the current file and the links. */
+	async finish(): Promise<void> {
+		this.stop();
+		// Obsidian can be waiting for an answer about links, so don't wait forever.
+		await Promise.race([this.work, sleep(10_000)]);
+	}
+
+	/** Whether this file still has a name with spaces only because it is about to be renamed. */
+	isNew(file: TAbstractFile): boolean {
+		return this.pending.has(file) || this.renamingNew.includes(file);
 	}
 
 	onDelete(file: TAbstractFile): void {
@@ -63,6 +79,7 @@ export class Renamer {
 			// Done, so another rename of this file is not ours.
 			this.current = null;
 			const { item, kind } = current;
+			followInObsidianSettings(this.plugin.app, oldPath, file.path, item.taken);
 			// A restored file has its original name on disk again, so there is nothing to remember.
 			if (originalName(file, originalPath) !== item.to) names.set(file.path, item.displayName, originalPath);
 			if (kind === 'bulk') batches.add(file.path, item.from);
@@ -84,11 +101,13 @@ export class Renamer {
 
 		this.running = true;
 		try {
-			const files = [...this.pending];
+			const files = [...this.pending].filter((file) => !isDailyNote(this.plugin.app, file));
+			this.renamingNew = files;
 			this.pending.clear();
 			const plan = await this.resolveTaken(planRenames(files, baseName, this.plugin.settings));
 			await this.rename(deepestFirst(plan), 'automatic');
 		} finally {
+			this.renamingNew = [];
 			this.running = false;
 			if (this.pending.size > 0) this.schedule();
 		}
@@ -99,7 +118,8 @@ export class Renamer {
 		const { app, names, batches, settings } = this.plugin;
 		// Files that were renamed before start from their original name, so that they follow changed settings.
 		const getDisplayName = (file: TAbstractFile) => names.get(file.path) ?? baseName(file);
-		const planned = planRenames(app.vault.getAllLoadedFiles(), getDisplayName, settings);
+		const files = app.vault.getAllLoadedFiles().filter((file) => !isDailyNote(app, file));
+		const planned = planRenames(files, getDisplayName, settings);
 		const plan = settings.onCollision === 'skip' ? planned.filter(({ taken }) => !taken) : planned;
 		const kept = planned.length - plan.length;
 		const keptText = kept > 0 ? ` ${kept} more will keep their name, because the new name is taken.` : '';
@@ -221,7 +241,13 @@ export class Renamer {
 	}
 
 	/** Renames in the order of the plan, and returns how many were renamed. */
-	private async rename(plan: PlannedRename[], kind: RenameKind, progress?: Notice): Promise<number> {
+	private rename(plan: PlannedRename[], kind: RenameKind, progress?: Notice): Promise<number> {
+		const work = this.renameInOrder(plan, kind, progress);
+		this.work = work.catch(() => {});
+		return work;
+	}
+
+	private async renameInOrder(plan: PlannedRename[], kind: RenameKind, progress?: Notice): Promise<number> {
 		let count = 0;
 		if (plan.length === 0) return count;
 		const { app } = this.plugin;
@@ -245,7 +271,7 @@ export class Renamer {
 					count++;
 				} catch (error) {
 					console.error(`Spaceless: could not rename ${file.path}`, error);
-					new Notice(`Spaceless could not rename "${file.name}".`);
+					if (!this.stopped) new Notice(`Spaceless could not rename "${file.name}".`);
 				} finally {
 					this.current = null;
 				}
@@ -254,11 +280,23 @@ export class Renamer {
 		};
 		// What renameFile() uses itself. Called once for all files, so that Obsidian asks
 		// about links and reports them once, instead of once for every file.
-		const fileManager = app.fileManager as FileManager & LinkUpdater;
+		const fileManager = app.fileManager as FileManager & Partial<LinkUpdater>;
+		if (!fileManager.runAsyncLinkUpdate) {
+			// Renaming without it would break links.
+			new Notice('Spaceless can\'t rename files in this version of Obsidian. Please check for an update of Spaceless.');
+			return 0;
+		}
 		// While Obsidian is moving other files, it returns before it has called renameAll().
 		let markDone = () => {};
 		const done = new Promise<void>((resolve) => (markDone = resolve));
-		await fileManager.runAsyncLinkUpdate(() => renameAll().finally(markDone));
+		let started: Promise<void> | null = null;
+		const start = () => (started ??= renameAll().finally(markDone));
+		await fileManager.runAsyncLinkUpdate(start);
+		// It forgets what is waiting when moving the other files fails, so ask again.
+		while (!started) {
+			await Promise.race([done, sleep(5000)]);
+			if (!started) await fileManager.runAsyncLinkUpdate(start);
+		}
 		await done;
 		return count;
 	}
@@ -268,13 +306,16 @@ export class Renamer {
 	 * when Obsidian is still reading the files that were just renamed. So try again.
 	 */
 	private async renameOnDisk(file: TAbstractFile, newPath: string): Promise<void> {
+		const oldPath = file.path;
 		for (let attempt = 1; ; attempt++) {
 			try {
 				await this.plugin.app.vault.rename(file, newPath);
+				// Once the plugin is off, it no longer hears about renames.
+				if (this.stopped && this.current?.item.file === file) this.onRename(file, oldPath);
 				return;
 			} catch (error) {
 				const { code } = error as { code?: string };
-				if (!['EPERM', 'EBUSY', 'EACCES'].includes(code ?? '') || attempt === 20) throw error;
+				if (!['EPERM', 'EBUSY', 'EACCES'].includes(code ?? '') || attempt === 20 || this.stopped) throw error;
 				await sleep(250);
 			}
 		}

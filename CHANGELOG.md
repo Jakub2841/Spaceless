@@ -6,14 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-27
+
 ### Added
 
-- Project setup.
 - The file explorer, graph view, tabs, window title and note titles show the original names of renamed files and folders. You also see and edit those names when you rename a file or folder in Obsidian.
 - New files and folders are renamed on disk to use underscores instead of spaces. Links to them are updated, and their original names are remembered.
 - Settings page with a Save button, and a button to run Spaceless again so that existing files match changed settings.
 - When a new name is already taken, Spaceless asks what to do, adds a suffix or skips the file, depending on the "On collision" setting. The question has "Yes to all" and "Do not show again".
 - Renaming can be limited to files or folders, and folders can be excluded.
+- Obsidian's settings for daily notes, templates, attachments and new notes are updated when Spaceless renames their folders or templates.
+- Daily notes keep their name on disk when their date format has spaces, because Obsidian finds them by that name.
 - Command to rename all existing files and folders, with a preview of the old and new names. One notification counts how many are done and left.
 - Commands and settings buttons to undo the last bulk rename, or to restore all original names.
 - The quick switcher and link suggestions show and search names with spaces. A note chosen from the link suggestions gets its name with spaces as the link text.
@@ -24,5 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Kebab-case and camelCase naming styles.
 - Optional cleanup of ( ) & ' # and !.
 - Optional lowercase names.
+- Can be installed on desktop and mobile. On mobile it has only been tested in Obsidian's mobile emulation.
 
-[Unreleased]: https://github.com/Jakub2841/Spaceless/commits/develop
+[Unreleased]: https://github.com/Jakub2841/Spaceless/compare/1.0.0...develop
+[1.0.0]: https://github.com/Jakub2841/Spaceless/releases/tag/1.0.0

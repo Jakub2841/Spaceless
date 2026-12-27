@@ -11,6 +11,7 @@ import {
 	showSpacesInSwitcher,
 	showSpacesInTabs,
 	showSpacesInTitles,
+	toDisplayFolder,
 } from './display';
 import { resolveShownNames, ShownNames } from './links';
 import { BatchLog, NameStore } from './nameStore';
@@ -65,8 +66,11 @@ export default class SpacelessPlugin extends Plugin {
 			this.registerEvent(vault.on('create', (file) => this.renamer.add(file)));
 			this.registerEvent(vault.on('rename', (file, oldPath) => this.renamer.onRename(file, oldPath)));
 			this.registerEvent(vault.on('delete', (file) => this.renamer.onDelete(file)));
-			this.refreshLinks = resolveShownNames(this, new ShownNames(this.app, this.getDisplayName, (path) => this.names.get(path) !== undefined));
+			this.refreshLinks = resolveShownNames(this, new ShownNames(this.app, this.getDisplayName, (path) => this.names.get(path) !== undefined), (file) => this.renamer.isNew(file));
 			this.refreshLinks();
+			this.registerEvent(
+				this.app.workspace.on('quit', (tasks) => tasks.addPromise(this.renamer.finish().then(() => this.saveSettings()))),
+			);
 			this.registerEvent(vault.on('create', () => this.refreshLinks()));
 			this.registerEvent(vault.on('rename', () => this.refreshLinks()));
 			if (!this.onboarded) void this.startOnboarding();
@@ -98,10 +102,18 @@ export default class SpacelessPlugin extends Plugin {
 	/** Saves settings the user has chosen, after which Spaceless may rename files. */
 	async applySettings(changes: Partial<Settings>) {
 		Object.assign(this.settings, changes);
+		this.settings.excludedFolders = this.settings.excludedFolders.map((path) => this.findFolder(path));
 		this.onboarded = true;
 		redrawNames(this.app);
 		this.refreshLinks();
 		await this.saveSettings();
+	}
+
+	/** People type the folder as they see it, while the settings need its path on disk. */
+	private findFolder(path: string): string {
+		const { vault } = this.app;
+		if (vault.getFolderByPath(path)) return path;
+		return vault.getAllFolders().find((folder) => toDisplayFolder(folder.path, this.getDisplayName) === path)?.path ?? path;
 	}
 
 	private get backupPath(): string {

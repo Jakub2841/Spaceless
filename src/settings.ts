@@ -187,7 +187,7 @@ export class SpacelessSettingTab extends PluginSettingTab {
 		super.hide();
 	}
 
-	// The declarative settings API needs Obsidian 1.13; this works from minAppVersion.
+	// Not the declarative settings API of Obsidian 1.13, because its rows save right away, without a Save button.
 	display(): void {
 		const { containerEl, plugin } = this;
 		const { settings } = plugin;

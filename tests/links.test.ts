@@ -2,7 +2,7 @@ import type { App, TFile } from 'obsidian';
 import { expect, test, vi } from 'vitest';
 import { ShownNames, usesDiskName } from '../src/links';
 
-vi.mock('obsidian', () => ({ prepareFuzzySearch: vi.fn(), renderMatches: vi.fn(), debounce: vi.fn() }));
+vi.mock('obsidian', () => ({ prepareFuzzySearch: vi.fn(), debounce: vi.fn() }));
 
 function setup(paths: string[], stored: Record<string, string> = {}) {
 	const files = paths.map((path) => {

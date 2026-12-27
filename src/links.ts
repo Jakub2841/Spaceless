@@ -94,7 +94,7 @@ export class ShownNames {
 }
 
 /** Returns a function to call after names have changed. */
-export function resolveShownNames(plugin: Plugin, shownNames: ShownNames): () => void {
+export function resolveShownNames(plugin: Plugin, shownNames: ShownNames, isNew: (file: TFile) => boolean): () => void {
 	const { app } = plugin;
 	const cache = app.metadataCache as LinkCache;
 	const fileManager = app.fileManager as LinkUpdater;
@@ -118,9 +118,13 @@ export function resolveShownNames(plugin: Plugin, shownNames: ShownNames): () =>
 		cache,
 		'getLinkpathDest',
 		(_, found, [linkpath, sourcePath]) => {
-			if (found.length > 0 || onlyDiskNames || !linkpath) return found;
-			const files = shownNames.find(linkpath, sourcePath);
-			if (files.length > 0) sources.add(sourcePath);
+			if (onlyDiskNames || !linkpath || !found.every(isNew)) return found;
+			// Other plugins can leave out the source.
+			const source = (sourcePath as string | undefined) ?? '';
+			// A new My Note must not take over the links to an older My_Note before it is renamed.
+			const files = shownNames.find(linkpath, source).filter((file) => found.length === 0 || !isNew(file));
+			if (files.length === 0) return found;
+			sources.add(source);
 			return files;
 		},
 		// Also runs when the plugin unloads, so that these links are unresolved again.
