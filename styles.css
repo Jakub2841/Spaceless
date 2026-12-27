@@ -22,3 +22,8 @@
 	font-family: var(--font-monospace);
 	overflow-wrap: anywhere;
 }
+
+/* Obsidian hides the icons of community plugins here. */
+.vertical-tab-nav-item[data-setting-id="spaceless"] .vertical-tab-nav-item-icon {
+	display: flex;
+}

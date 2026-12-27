@@ -215,7 +215,7 @@ Do this before you remove the plugin. The original names are stored in its folde
 
 ## Privacy
 
-Spaceless makes no network requests and collects no data about you. Your settings and the original names are stored in the plugin's own folder in your vault.
+Spaceless makes no network requests and collects no data about you. It looks at the names of all files and folders in your vault, because it renames them and shows them with spaces. Your settings and the original names are stored in the plugin's own folder in your vault.
 
 ## Development
 

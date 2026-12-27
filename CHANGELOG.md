@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-27
+
+### Added
+
+- An icon for Spaceless, shown in the settings sidebar and with its commands.
+- Obsidian's settings search finds the Spaceless settings.
+
 ## [1.0.0] - 2026-12-27
 
 ### Added
@@ -29,5 +36,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Optional lowercase names.
 - Can be installed on desktop and mobile. On mobile it has only been tested in Obsidian's mobile emulation.
 
-[Unreleased]: https://github.com/Jakub2841/Spaceless/compare/1.0.0...develop
+[Unreleased]: https://github.com/Jakub2841/Spaceless/compare/1.1.0...develop
+[1.1.0]: https://github.com/Jakub2841/Spaceless/compare/1.0.0...1.1.0
 [1.0.0]: https://github.com/Jakub2841/Spaceless/releases/tag/1.0.0
