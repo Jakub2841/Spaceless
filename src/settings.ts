@@ -1,4 +1,4 @@
-import { type App, type ButtonComponent, normalizePath, Notice, PluginSettingTab, Setting } from 'obsidian';
+import { type App, type ButtonComponent, normalizePath, Notice, PluginSettingTab, type Setting, type SettingDefinitionItem } from 'obsidian';
 import { ICON } from './icon';
 import type SpacelessPlugin from './main';
 
@@ -75,77 +75,75 @@ export function parseFolders(text: string): string[] {
 		.map((line) => normalizePath(line));
 }
 
-type AddRow = (containerEl: HTMLElement, settings: Settings, change: (changes: Partial<Settings>) => void) => void;
+interface SettingRow {
+	name: string;
+	desc: string;
+	addControl: (setting: Setting, settings: Settings, change: (changes: Partial<Settings>) => void) => void;
+}
 
 /** One row for each setting, in the order of the settings page. The onboarding uses them too. */
-export const SETTING_ROWS: Record<keyof Settings, AddRow> = {
-	namingStyle: (containerEl, settings, change) => {
-		new Setting(containerEl)
-			.setName('Naming style')
-			.setDesc('How names are written on disk.')
-			.addDropdown((dropdown) =>
+export const SETTING_ROWS: Record<keyof Settings, SettingRow> = {
+	namingStyle: {
+		name: 'Naming style',
+		desc: 'How names are written on disk.',
+		addControl: (setting, settings, change) =>
+			setting.addDropdown((dropdown) =>
 				dropdown
 					.addOptions(NAMING_STYLES)
 					.setValue(settings.namingStyle)
 					.onChange((value) => change({ namingStyle: value as Settings['namingStyle'] })),
-			);
+			),
 	},
-	applyTo: (containerEl, settings, change) => {
-		new Setting(containerEl)
-			.setName('Apply to')
-			.setDesc('Which names to change on disk.')
-			.addDropdown((dropdown) =>
+	applyTo: {
+		name: 'Apply to',
+		desc: 'Which names to change on disk.',
+		addControl: (setting, settings, change) =>
+			setting.addDropdown((dropdown) =>
 				dropdown
 					.addOptions(APPLY_TO)
 					.setValue(settings.applyTo)
 					.onChange((value) => change({ applyTo: value as Settings['applyTo'] })),
-			);
+			),
 	},
-	lowercase: (containerEl, settings, change) => {
-		new Setting(containerEl)
-			.setName('Lowercase')
-			.setDesc('Write names on disk in lowercase.')
-			.addToggle((toggle) =>
-				toggle.setValue(settings.lowercase).onChange((value) => change({ lowercase: value })),
-			);
+	lowercase: {
+		name: 'Lowercase',
+		desc: 'Write names on disk in lowercase.',
+		addControl: (setting, settings, change) =>
+			setting.addToggle((toggle) => toggle.setValue(settings.lowercase).onChange((value) => change({ lowercase: value }))),
 	},
-	cliSafe: (containerEl, settings, change) => {
-		new Setting(containerEl)
-			.setName('CLI-safe cleanup')
-			.setDesc("Also clean up ( ) & ' # and !, which need quoting in a terminal.")
-			.addToggle((toggle) =>
-				toggle.setValue(settings.cliSafe).onChange((value) => change({ cliSafe: value })),
-			);
+	cliSafe: {
+		name: 'CLI-safe cleanup',
+		desc: "Also clean up ( ) & ' # and !, which need quoting in a terminal.",
+		addControl: (setting, settings, change) =>
+			setting.addToggle((toggle) => toggle.setValue(settings.cliSafe).onChange((value) => change({ cliSafe: value }))),
 	},
-	onCollision: (containerEl, settings, change) => {
-		new Setting(containerEl)
-			.setName('On collision')
-			.setDesc('What to do when another file or folder already has the new name.')
-			.addDropdown((dropdown) =>
+	onCollision: {
+		name: 'On collision',
+		desc: 'What to do when another file or folder already has the new name.',
+		addControl: (setting, settings, change) =>
+			setting.addDropdown((dropdown) =>
 				dropdown
 					.addOptions(ON_COLLISION)
 					.setValue(settings.onCollision)
 					.onChange((value) => change({ onCollision: value as Settings['onCollision'] })),
-			);
+			),
 	},
-	excludedFolders: (containerEl, settings, change) => {
-		new Setting(containerEl)
-			.setName('Excluded folders')
-			.setDesc('Folders to leave alone. One vault path per line.')
-			.addTextArea((text) =>
+	excludedFolders: {
+		name: 'Excluded folders',
+		desc: 'Folders to leave alone. One vault path per line.',
+		addControl: (setting, settings, change) =>
+			setting.addTextArea((text) =>
 				text
 					.setPlaceholder('Templates\nWork/Archive')
 					.setValue(settings.excludedFolders.join('\n'))
 					.onChange((value) => change({ excludedFolders: parseFolders(value) })),
-			);
+			),
 	},
-	showSpaces: (containerEl, settings, change) => {
-		new Setting(containerEl)
-			.setName('Show underscores as spaces')
-			.setDesc('Also in names that already had underscores. This only changes what you see in Obsidian.')
-			.addToggle((toggle) =>
-				toggle.setValue(settings.showSpaces).onChange((value) => change({ showSpaces: value })),
-			);
+	showSpaces: {
+		name: 'Show underscores as spaces',
+		desc: 'Also in names that already had underscores. This only changes what you see in Obsidian.',
+		addControl: (setting, settings, change) =>
+			setting.addToggle((toggle) => toggle.setValue(settings.showSpaces).onChange((value) => change({ showSpaces: value }))),
 	},
 };
 
@@ -157,6 +155,10 @@ export class SpacelessSettingTab extends PluginSettingTab {
 
 	constructor(app: App, private readonly plugin: SpacelessPlugin) {
 		super(app, plugin);
+	}
+
+	private hasChanges(): boolean {
+		return Object.keys(this.changes).length > 0;
 	}
 
 	private change(changes: Partial<Settings>): void {
@@ -175,49 +177,63 @@ export class SpacelessSettingTab extends PluginSettingTab {
 		await this.save();
 		await this.plugin.renamer.renameExisting();
 		// The rename can change settings, such as with "Do not show again".
-		if (this.containerEl.isShown() && Object.keys(this.changes).length === 0) this.display();
+		this.update();
 	}
 
 	private async startOnboarding(): Promise<void> {
 		const finished = await this.plugin.startOnboarding({ ...this.changes });
-		if (finished && this.containerEl.isShown()) this.display();
+		if (!finished) return;
+		this.changes = {};
+		this.update();
 	}
 
 	hide(): void {
-		if (Object.keys(this.changes).length > 0) new Notice('Your changes to the Spaceless settings were not saved.');
+		if (this.hasChanges()) new Notice('Your changes to the Spaceless settings were not saved.');
 		this.changes = {};
 		super.hide();
 	}
 
-	// Not the declarative settings API of Obsidian 1.13, because its rows save right away, without a Save button.
-	display(): void {
-		const { containerEl, plugin } = this;
-		const { settings } = plugin;
-		containerEl.empty();
-		this.changes = {};
-
-		new Setting(containerEl)
-			.setName('Onboarding')
-			.setDesc('Go through these settings step by step.')
-			.addButton((button) => button.setButtonText('Onboarding').onClick(() => void this.startOnboarding()));
-
-		for (const addRow of Object.values(SETTING_ROWS)) addRow(containerEl, settings, (changes) => this.change(changes));
-
-		new Setting(containerEl)
-			.setName('Save and run')
-			.setDesc(
-				'New files use the saved settings. Run Spaceless again to save and also rename the files and folders you already have. You see all changes before anything is renamed.',
-			)
-			.addButton((button) => button.setButtonText('Run Spaceless again').onClick(() => void this.runAgain()))
-			.addButton((button) => {
-				this.saveButton = button.setButtonText('Save').setCta().setDisabled(true);
-				button.onClick(() => void this.save());
-			});
-
-		new Setting(containerEl)
-			.setName('Original names')
-			.setDesc('Put back the names from before Spaceless renamed them. Do this before you uninstall the plugin.')
-			.addButton((button) => button.setButtonText('Undo last bulk rename').onClick(() => void plugin.renamer.undoLastBulk()))
-			.addButton((button) => button.setButtonText('Restore all').onClick(() => void plugin.renamer.restoreAll()));
+	/** Obsidian draws the page from this, and uses it for its settings search. */
+	getSettingDefinitions(): SettingDefinitionItem[] {
+		const { plugin } = this;
+		return [
+			{
+				name: 'Onboarding',
+				desc: 'Go through these settings step by step.',
+				render: (setting) => {
+					setting.addButton((button) => button.setButtonText('Onboarding').onClick(() => void this.startOnboarding()));
+				},
+			},
+			...Object.values(SETTING_ROWS).map(({ name, desc, addControl }) => ({
+				name,
+				desc,
+				// With the changes, because the page can be drawn again before they are saved.
+				render: (setting: Setting) =>
+					addControl(setting, { ...plugin.settings, ...this.changes }, (changes) => this.change(changes)),
+			})),
+			{
+				name: 'Save and run',
+				desc: 'New files use the saved settings. Run Spaceless again to save and also rename the files and folders you already have. You see all changes before anything is renamed.',
+				render: (setting) => {
+					setting
+						.addButton((button) => button.setButtonText('Run Spaceless again').onClick(() => void this.runAgain()))
+						.addButton((button) => {
+							this.saveButton = button.setButtonText('Save').setCta().setDisabled(!this.hasChanges());
+							button.onClick(() => void this.save());
+						});
+				},
+			},
+			{
+				name: 'Original names',
+				desc: 'Put back the names from before Spaceless renamed them. Do this before you uninstall the plugin.',
+				render: (setting) => {
+					setting
+						.addButton((button) =>
+							button.setButtonText('Undo last bulk rename').onClick(() => void plugin.renamer.undoLastBulk()),
+						)
+						.addButton((button) => button.setButtonText('Restore all').onClick(() => void plugin.renamer.restoreAll()));
+				},
+			},
+		];
 	}
 }
