@@ -13,6 +13,7 @@ import {
 	showSpacesInTitles,
 	toDisplayFolder,
 } from './display';
+import { addSpacelessIcon, ICON } from './icon';
 import { resolveShownNames, ShownNames } from './links';
 import { BatchLog, NameStore } from './nameStore';
 import { underscoresToSpaces } from './naming';
@@ -48,6 +49,7 @@ export default class SpacelessPlugin extends Plugin {
 		this.names = new NameStore(this.loaded?.names, onNamesChange);
 		this.batches = new BatchLog(this.loaded?.batches, onNamesChange);
 		this.register(() => void onNamesChange.run());
+		addSpacelessIcon();
 		this.addSettingTab(new SpacelessSettingTab(this.app, this));
 
 		showSpacesInExplorer(this, this.getDisplayName);
@@ -78,16 +80,19 @@ export default class SpacelessPlugin extends Plugin {
 		this.addCommand({
 			id: 'rename-existing',
 			name: 'Rename existing files and folders',
+			icon: ICON,
 			callback: () => void (this.onboarded ? this.renamer.renameExisting() : this.startOnboarding()),
 		});
 		this.addCommand({
 			id: 'undo-bulk-rename',
 			name: 'Undo last bulk rename',
+			icon: ICON,
 			callback: () => void this.renamer.undoLastBulk(),
 		});
 		this.addCommand({
 			id: 'restore-all',
 			name: 'Restore all original names',
+			icon: ICON,
 			callback: () => void this.renamer.restoreAll(),
 		});
 	}

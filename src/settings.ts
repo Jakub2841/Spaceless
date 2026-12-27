@@ -1,4 +1,5 @@
 import { type App, type ButtonComponent, normalizePath, Notice, PluginSettingTab, Setting } from 'obsidian';
+import { ICON } from './icon';
 import type SpacelessPlugin from './main';
 
 // The options of each dropdown, in the order they are shown.
@@ -152,6 +153,7 @@ export class SpacelessSettingTab extends PluginSettingTab {
 	/** Not saved yet. Holds only what the user changed, because renaming can change settings too. */
 	private changes: Partial<Settings> = {};
 	private saveButton: ButtonComponent | null = null;
+	icon = ICON;
 
 	constructor(app: App, private readonly plugin: SpacelessPlugin) {
 		super(app, plugin);
