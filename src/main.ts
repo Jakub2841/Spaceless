@@ -7,9 +7,12 @@ import {
 	redrawNames,
 	showSpacesInExplorer,
 	showSpacesInGraph,
+	showSpacesInLinkSuggestions,
+	showSpacesInSwitcher,
 	showSpacesInTabs,
 	showSpacesInTitles,
 } from './display';
+import { resolveShownNames, ShownNames } from './links';
 import { BatchLog, NameStore } from './nameStore';
 import { underscoresToSpaces } from './naming';
 import { OnboardingModal } from './onboardingModal';
@@ -28,6 +31,7 @@ export default class SpacelessPlugin extends Plugin {
 	/** data.json as it was loaded, so that keys we don't know are kept. */
 	private loaded: Record<string, unknown> | null = null;
 	private saving = Promise.resolve();
+	private refreshLinks = () => {};
 
 	async onload() {
 		this.loaded = await this.loadSaved();
@@ -38,6 +42,7 @@ export default class SpacelessPlugin extends Plugin {
 			void this.saveSettings();
 			// Obsidian redraws a renamed file before its new name is stored.
 			redrawNames(this.app);
+			this.refreshLinks();
 		}, 50);
 		this.names = new NameStore(this.loaded?.names, onNamesChange);
 		this.batches = new BatchLog(this.loaded?.batches, onNamesChange);
@@ -48,6 +53,8 @@ export default class SpacelessPlugin extends Plugin {
 		showSpacesInGraph(this, this.getDisplayName);
 		showSpacesInTabs(this, this.getDisplayName);
 		showSpacesInTitles(this, this.getDisplayName, this.getEditName);
+		showSpacesInSwitcher(this, this.getDisplayName);
+		showSpacesInLinkSuggestions(this, this.getDisplayName);
 		editSpacesInExplorer(this, this.getEditName);
 		editSpacesInRenameWindow(this, this.getEditName);
 		this.renamer = new Renamer(this);
@@ -58,6 +65,10 @@ export default class SpacelessPlugin extends Plugin {
 			this.registerEvent(vault.on('create', (file) => this.renamer.add(file)));
 			this.registerEvent(vault.on('rename', (file, oldPath) => this.renamer.onRename(file, oldPath)));
 			this.registerEvent(vault.on('delete', (file) => this.renamer.onDelete(file)));
+			this.refreshLinks = resolveShownNames(this, new ShownNames(this.app, this.getDisplayName, (path) => this.names.get(path) !== undefined));
+			this.refreshLinks();
+			this.registerEvent(vault.on('create', () => this.refreshLinks()));
+			this.registerEvent(vault.on('rename', () => this.refreshLinks()));
 			if (!this.onboarded) void this.startOnboarding();
 		});
 		this.addCommand({
@@ -89,6 +100,7 @@ export default class SpacelessPlugin extends Plugin {
 		Object.assign(this.settings, changes);
 		this.onboarded = true;
 		redrawNames(this.app);
+		this.refreshLinks();
 		await this.saveSettings();
 	}
 

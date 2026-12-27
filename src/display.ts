@@ -1,4 +1,19 @@
-import type { App, Events, FileManager, MenuItem, Plugin, TAbstractFile, TFile, View, WorkspaceLeaf } from 'obsidian';
+import {
+	type App,
+	type Editor,
+	type EditorPosition,
+	type Events,
+	type FileManager,
+	type MenuItem,
+	type Plugin,
+	prepareFuzzySearch,
+	renderMatches,
+	type SearchResult,
+	type TAbstractFile,
+	type TFile,
+	type View,
+	type WorkspaceLeaf,
+} from 'obsidian';
 
 // Obsidian has no API for changing displayed names, so this file relies on
 // internals. When they are missing, names simply keep their underscores.
@@ -65,6 +80,28 @@ export type GetEditName = (file: TAbstractFile) => string;
 function isSameName(text: string, name: string): boolean {
 	// A space typed at the end of an editable element can be a non-breaking one.
 	return text.replace(/\u00a0/g, ' ').trim() === name.trim();
+}
+
+/** Replaces `target[method]`, and puts it back when the plugin unloads. */
+export function patchMethod<K extends string, T extends Record<K, (...args: never[]) => unknown>>(
+	plugin: Pick<Plugin, 'register'>,
+	target: T,
+	method: K,
+	replace: (self: T, original: (...args: Parameters<T[K]>) => ReturnType<T[K]>, args: Parameters<T[K]>) => ReturnType<T[K]>,
+): void {
+	const original = target[method];
+	let active = true;
+	const replacement = function (this: T, ...args: Parameters<T[K]>) {
+		const callOriginal = (...given: Parameters<T[K]>) => original.apply(this, given) as ReturnType<T[K]>;
+		return active ? replace(this, callOriginal, args) : callOriginal(...args);
+	} as T[K];
+	target[method] = replacement;
+
+	plugin.register(() => {
+		active = false;
+		// Another plugin may have wrapped ours since; then leave its wrapper in place.
+		if (target[method] === replacement) target[method] = original;
+	});
 }
 
 /**
@@ -419,5 +456,232 @@ export function showSpacesInTitles(plugin: Plugin, getDisplayName: GetDisplayNam
 	plugin.register(() => {
 		unload.abort();
 		redrawTitles();
+	});
+}
+
+/** The vault path the way it is shown: every folder and the file with spaces, and notes without .md. */
+export function toDisplayPath({ path, basename, extension }: TFile, getDisplayName: GetDisplayName): string {
+	const parts = path.split('/');
+	const shown = parts.slice(0, -1).map((name, i) => getDisplayName(parts.slice(0, i + 1).join('/'), name));
+	const name = getDisplayName(path, basename);
+	return [...shown, extension === 'md' ? name : `${name}.${extension}`].join('/');
+}
+
+function toDiskPath({ path, extension }: TFile): string {
+	return extension === 'md' ? path.slice(0, -3) : path;
+}
+
+interface SwitcherItem {
+	type: string;
+	file?: TFile;
+	match: SearchResult | null;
+	/** Whether the file is in the excluded files of Obsidian. */
+	downranked?: boolean;
+	/** For bookmarks. */
+	item?: { type: string; path?: string; title?: string };
+	bookmarkPath?: string;
+}
+
+interface Switcher {
+	context: string;
+	shouldShowMarkdown: boolean;
+	shouldShowNonAttachments: boolean;
+	shouldShowImages: boolean;
+	shouldShowNonImageAttachments: boolean;
+	shouldShowAllTypes: boolean;
+	getSuggestions(query: string): SwitcherItem[];
+	renderSuggestion(item: SwitcherItem | null, el: HTMLElement): void;
+}
+
+interface FileTypes {
+	isExtensionRegistered(extension: string): boolean;
+}
+
+const IMAGES = ['bmp', 'png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'avif'];
+
+/** The same choice Obsidian makes for the file types in the quick switcher. */
+function isListed(app: App, switcher: Switcher, { extension }: TFile): boolean {
+	if (extension === 'md') return switcher.shouldShowMarkdown;
+	if (extension === 'canvas' || extension === 'base') return switcher.shouldShowNonAttachments;
+	if (IMAGES.includes(extension)) return switcher.shouldShowImages;
+	if (switcher.shouldShowAllTypes) return true;
+	const { viewRegistry, embedRegistry } = app as unknown as { viewRegistry: FileTypes; embedRegistry: FileTypes };
+	return (
+		switcher.shouldShowNonImageAttachments &&
+		(switcher.context === 'view' ? viewRegistry : embedRegistry).isExtensionRegistered(extension)
+	);
+}
+
+/** Like Obsidian, prefers a match in the name over one in the folders. */
+export function searchPath(search: (text: string) => SearchResult | null, path: string): SearchResult | null {
+	const start = path.lastIndexOf('/') + 1;
+	const inName = search(path.slice(start));
+	if (inName) return { ...inName, matches: inName.matches.map(([from, to]) => [from + start, to + start]) };
+	const inPath = search(path);
+	return inPath && { ...inPath, score: inPath.score - 1 };
+}
+
+/** The quick switcher, and the windows built on it, such as "Add note" in a canvas. */
+export function showSpacesInSwitcher(plugin: Plugin, getDisplayName: GetDisplayName): void {
+	const { app } = plugin;
+	const { internalPlugins } = app as App & {
+		internalPlugins?: { plugins?: { switcher?: { instance?: { QuickSwitcherModal?: { prototype: Switcher } } } } };
+	};
+	const drawRow = (item: SwitcherItem | null, el: HTMLElement) => {
+		const titleEl = el.querySelector<HTMLElement>('.suggestion-title');
+		const noteEl = el.querySelector<HTMLElement>('.suggestion-note');
+		if (item?.type === 'file' && item.file && titleEl) {
+			titleEl.empty();
+			renderMatches(titleEl, toDisplayPath(item.file, getDisplayName), item.match?.matches ?? null);
+		} else if (item?.type === 'alias' && item.file) {
+			noteEl?.setText(toDisplayPath(item.file, getDisplayName));
+		} else if (item?.type === 'bookmark' && item.item?.type === 'file') {
+			const file = app.vault.getFileByPath(item.item.path ?? '');
+			if (!file) return;
+			if (noteEl) noteEl.setText((noteEl.textContent ?? '').replace(toDiskPath(file), () => toDisplayPath(file, getDisplayName)));
+			const name = getDisplayName(file.path, file.basename);
+			// Without its own title, a bookmark is called after the file.
+			if (!item.item.title && name !== file.basename) {
+				const title = item.bookmarkPath ?? '';
+				const start = title.lastIndexOf(file.basename);
+				if (start >= 0) titleEl?.setText(title.slice(0, start) + name + title.slice(start + file.basename.length));
+			}
+		}
+	};
+	const wrapped = new WeakSet<Switcher>();
+
+	// Obsidian loads its own quick switcher after the plugins.
+	patchWhenAvailable(plugin, () => {
+		let proto = internalPlugins?.plugins?.switcher?.instance?.QuickSwitcherModal?.prototype;
+		while (proto && !Object.hasOwn(proto, 'getSuggestions')) proto = Object.getPrototypeOf(proto) as Switcher | undefined;
+		if (!proto) return false;
+
+		patchAfter(
+			plugin,
+			proto,
+			'getSuggestions',
+			(self, items, [text]) => {
+				// Not patched on the class, because every window can set its own when it is created.
+				if (!wrapped.has(self)) {
+					wrapped.add(self);
+					const render = self.renderSuggestion.bind(self);
+					self.renderSuggestion = (item, el) => {
+						render(item, el);
+						drawRow(item, el);
+					};
+				}
+				const query = text.trim();
+				// Then it lists the recent files.
+				if (!query) return items;
+				const search = prepareFuzzySearch(query);
+				const byDiskName = new Map(items.map((item) => [item.type === 'file' ? item.file : null, item]));
+				const changed = new Set<TFile>();
+				const found: SwitcherItem[] = [];
+				for (const file of app.vault.getFiles()) {
+					const path = toDisplayPath(file, getDisplayName);
+					if (path === toDiskPath(file) || !isListed(app, self, file)) continue;
+					changed.add(file);
+					const downranked = (app.metadataCache as { isUserIgnored?(path: string): boolean }).isUserIgnored?.(file.path);
+					const match = searchPath(search, path);
+					const item = byDiskName.get(file);
+					if (match) found.push({ type: 'file', file, match: { ...match, score: match.score - (downranked ? 10 : 0) }, downranked });
+					// Typing the name on disk works too, but there is nothing to highlight then.
+					else if (item) found.push({ ...item, match: item.match && { ...item.match, matches: [] } });
+				}
+				return [...items.filter(({ type, file }) => type !== 'file' || !file || !changed.has(file)), ...found].sort(
+					(a, b) => (b.match?.score ?? 0) - (a.match?.score ?? 0),
+				);
+			},
+			() => {},
+		);
+		return true;
+	});
+}
+
+interface LinkEntry {
+	file: TFile | null;
+	path: string;
+	alias?: string;
+}
+
+interface LinkItem extends LinkEntry {
+	type: string;
+	matches: SearchResult['matches'] | null;
+}
+
+interface LinkSuggestManager {
+	/** The files and aliases to search in, kept while the list is open. */
+	fileSuggestions: LinkEntry[] | null;
+	getFileSuggestions(runnable: unknown, query: string): Promise<LinkItem[]>;
+}
+
+interface LinkSuggest {
+	suggestManager?: LinkSuggestManager;
+	context: { editor: Editor; start: EditorPosition; end: EditorPosition } | null;
+	renderSuggestion(item: LinkItem, el: HTMLElement): void;
+	selectSuggestion(item: LinkItem, event: MouseEvent | KeyboardEvent): void;
+}
+
+/** The list that opens after typing [[, in notes and in properties. */
+export function showSpacesInLinkSuggestions(plugin: Plugin, getDisplayName: GetDisplayName): void {
+	const { app } = plugin;
+	const { editorSuggest } = app.workspace as { editorSuggest?: { suggests?: LinkSuggest[] } };
+	const cache = app.metadataCache as { getLinkSuggestions?(): LinkEntry[] };
+	const suggest = editorSuggest?.suggests?.find((item) => item.suggestManager && 'getFileSuggestions' in item.suggestManager);
+	if (!suggest?.suggestManager || !cache.getLinkSuggestions) return;
+
+	const toShown = <T extends LinkEntry>(entry: T): T => {
+		const path = entry.file && toDisplayPath(entry.file, getDisplayName);
+		// Obsidian would read what follows a # in the path of an alias as a heading.
+		return !path || (entry.alias && path.includes('#')) ? entry : { ...entry, path };
+	};
+
+	const manager = Object.getPrototypeOf(suggest.suggestManager) as LinkSuggestManager;
+	patchMethod(plugin, manager, 'getFileSuggestions', async (self, getFileSuggestions, [runnable, query]) => {
+		// It reads the list before its first await, so the list can be changed right after.
+		const searchIn = (entries: LinkEntry[]) => {
+			self.fileSuggestions = entries;
+			return getFileSuggestions(runnable, query);
+		};
+		const shown = self.fileSuggestions ?? cache.getLinkSuggestions?.().map(toShown) ?? [];
+		const items = await searchIn(shown);
+		// Typing the name on disk works too, but there is nothing to highlight then.
+		if (!/[_-]/.test(query)) return items;
+		const found = new Set(items.map(({ file }) => file));
+		const others = shown.flatMap(({ file, alias }) => (file && !alias && !found.has(file) ? [{ file, path: toDiskPath(file) }] : []));
+		const byDiskName = searchIn(others);
+		self.fileSuggestions = shown;
+		return [...items, ...(await byDiskName).map((item) => ({ ...toShown(item), matches: null }))];
+	});
+
+	const proto = Object.getPrototypeOf(suggest) as LinkSuggest;
+	patchAfter(
+		plugin,
+		proto,
+		'renderSuggestion',
+		(_, result, [{ type, file }, el]) => {
+			// When searching headings and blocks in all notes, the note is below the result.
+			const noteEl = el.querySelector<HTMLElement>('.suggestion-note');
+			if ((type === 'heading' || type === 'block') && file && noteEl?.textContent?.startsWith(toDiskPath(file))) {
+				noteEl.setText(toDisplayPath(file, getDisplayName) + noteEl.textContent.slice(toDiskPath(file).length));
+			}
+			return result;
+		},
+		() => {},
+	);
+	// A chosen note gets its shown name as the text of the link: [[My_Note|My Note]].
+	patchMethod(plugin, proto, 'selectSuggestion', (_, selectSuggestion, [item, event]) => {
+		const { file } = item;
+		const { context } = suggest;
+		const name = file && getDisplayName(file.path, file.basename);
+		if (item.type !== 'file' || !context || !name || name === file.basename || file.extension !== 'md')
+			return selectSuggestion(item, event);
+		const line = context.editor.getLine(context.start.line);
+		const isEmbed = line.charAt(context.start.ch - 3) === '!';
+		const hasText = /^\s*\|/.test(line.slice(context.end.ch));
+		// These keys go on to choose a heading or block.
+		const goesOn = event instanceof KeyboardEvent && ['#', '^'].includes(event.key);
+		if (isEmbed || hasText || goesOn) return selectSuggestion(item, event);
+		return selectSuggestion({ ...item, type: 'alias', alias: name, path: toDiskPath(file) }, event);
 	});
 }
