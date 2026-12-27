@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- An icon for Spaceless and its commands, shown where Obsidian shows command icons.
+- An icon for Spaceless, shown in the settings sidebar and with its commands.
 
 ## [1.0.0] - 2026-12-27
 
