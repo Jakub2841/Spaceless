@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- "Run Spaceless again" and the command for existing files can repair links that show a name on disk, such as those changed by earlier versions. The preview lists every link, and the repair can be turned off.
+
+### Fixed
+
+- Links keep their readable text when files are renamed: `[[Decision Trees]]` becomes `[[decision_trees|Decision Trees]]`. Undo and restore take the text out again.
+- Link text that is the same as the file name no longer changes to the name on disk.
+
 ## [1.1.0] - 2026-12-27
 
 ### Added

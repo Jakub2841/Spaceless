@@ -1,8 +1,9 @@
 import { debounce, type FileManager, MarkdownView, normalizePath, Notice, type TAbstractFile } from 'obsidian';
+import { findRepairs, repairLinks } from './links';
 import type SpacelessPlugin from './main';
 import { followInObsidianSettings, isDailyNote } from './obsidianSettings';
-import { baseName, deepestFirst, isTaken, isWithin, type PlannedRename, planRenames, planRestore } from './plan';
-import { PreviewModal } from './previewModal';
+import { baseName, deepestFirst, isExcluded, isTaken, isWithin, type PlannedRename, planRenames, planRestore } from './plan';
+import { countLinks, PreviewModal } from './previewModal';
 import { TakenModal } from './takenModal';
 
 /** Gives other code time to finish with a new file, such as inserting a link to a pasted image. */
@@ -113,8 +114,11 @@ export class Renamer {
 		}
 	}
 
-	/** Renames everything that is already in the vault, after showing what will change. */
-	async renameExisting(): Promise<void> {
+	/**
+	 * Renames everything that is already in the vault, after showing what will change.
+	 * `repair` also offers to change links that show a name on disk.
+	 */
+	async renameExisting(repair: boolean): Promise<void> {
 		const { app, names, batches, settings } = this.plugin;
 		// Files that were renamed before start from their original name, so that they follow changed settings.
 		const getDisplayName = (file: TAbstractFile) => names.get(file.path) ?? baseName(file);
@@ -123,21 +127,35 @@ export class Renamer {
 		const plan = settings.onCollision === 'skip' ? planned.filter(({ taken }) => !taken) : planned;
 		const kept = planned.length - plan.length;
 		const keptText = kept > 0 ? ` ${kept} more will keep their name, because the new name is taken.` : '';
-		if (plan.length === 0) {
+		const findLinks = () => findRepairs(app, this.plugin.getDisplayName, (file) => !isExcluded(file, settings));
+		const links = repair ? [...findLinks().values()].flat() : [];
+		if (plan.length === 0 && links.length === 0) {
 			new Notice(`Spaceless found nothing to rename.${keptText}`);
 			return;
 		}
 
-		const confirmed = await new PreviewModal(app, {
-			title: 'Rename existing files and folders',
-			description: `${plan.length} files and folders will be renamed.${keptText} ${LINKS_TEXT}`,
-			confirmText: 'Rename',
+		const modal = new PreviewModal(app, {
+			title: plan.length > 0 ? 'Rename existing files and folders' : 'Repair links',
+			description:
+				plan.length > 0
+					? `${plan.length} files and folders will be renamed.${keptText} ${LINKS_TEXT}`
+					: `All files and folders already have the right name.${keptText}`,
+			confirmText: plan.length > 0 ? 'Rename' : 'Repair links',
 			plan,
+			links: links.map(({ sourcePath, reference, change }) => ({ path: sourcePath, from: reference.original, to: change })),
 			getNote: ({ taken }) =>
 				taken ? `name is taken${settings.onCollision === 'ask' ? ', you will be asked' : ''}` : '',
-		}).confirm();
-		if (!confirmed) return;
+		});
+		if (!(await modal.confirm())) return;
 		await this.runBulk(async (progress) => {
+			// Before the renames, so that it does what the preview showed.
+			if (links.length > 0 && modal.withLinks) {
+				progress.setMessage('Spaceless is repairing links…');
+				await this.saveOpenNotes();
+				const count = await repairLinks(app, findLinks);
+				new Notice(`Spaceless repaired ${countLinks(count)}.`);
+			}
+			if (plan.length === 0) return null;
 			const resolved = await this.resolveTaken(plan);
 			if (resolved.length > 0) batches.start();
 			return this.rename(deepestFirst(resolved), 'bulk', progress);
@@ -183,8 +201,8 @@ export class Renamer {
 		if (confirmed) await this.runBulk((progress) => this.rename(plan, kind, progress));
 	}
 
-	/** Keeps bulk and automatic renames from running at the same time. */
-	private async runBulk(rename: (progress: Notice) => Promise<number>): Promise<void> {
+	/** Keeps bulk and automatic renames from running at the same time. `rename` returns `null` when there was nothing to rename. */
+	private async runBulk(rename: (progress: Notice) => Promise<number | null>): Promise<void> {
 		if (this.running) {
 			new Notice('Spaceless is still renaming other files. Try again in a moment.');
 			return;
@@ -194,7 +212,7 @@ export class Renamer {
 		const progress = new Notice('Spaceless is renaming…', 0);
 		try {
 			const count = await rename(progress);
-			new Notice(`Spaceless renamed ${count} files and folders.`);
+			if (count !== null) new Notice(`Spaceless renamed ${count} files and folders.`);
 		} finally {
 			progress.hide();
 			this.running = false;

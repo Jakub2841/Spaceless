@@ -97,9 +97,13 @@ class TakenNames {
 }
 
 /** Whether the settings allow renaming this file or folder. */
-export function isIncluded(file: TAbstractFile, { applyTo, excludedFolders }: Settings): boolean {
-	if (excludedFolders.some((folder) => isWithin(file.path, folder))) return false;
-	return applyTo === 'both' || (applyTo === 'files') === file instanceof TFile;
+export function isIncluded(file: TAbstractFile, settings: Settings): boolean {
+	const { applyTo } = settings;
+	return !isExcluded(file, settings) && (applyTo === 'both' || (applyTo === 'files') === file instanceof TFile);
+}
+
+export function isExcluded(file: TAbstractFile, { excludedFolders }: Pick<Settings, 'excludedFolders'>): boolean {
+	return excludedFolders.some((folder) => isWithin(file.path, folder));
 }
 
 /** Whether `path` is `folder` itself or something inside it. */

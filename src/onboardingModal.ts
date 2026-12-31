@@ -118,7 +118,7 @@ export class OnboardingModal extends Modal {
 		this.finished = true;
 		this.close();
 		await this.plugin.applySettings(this.changes);
-		if (renameExisting) await this.plugin.renamer.renameExisting();
+		if (renameExisting) await this.plugin.renamer.renameExisting(false);
 		this.onFinish();
 	}
 }
