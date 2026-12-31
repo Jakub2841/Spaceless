@@ -52,7 +52,7 @@ Hello from my note!
 | **Three naming styles** | Choose `My_Note`, `my-note` or `myNote`. |
 | **Rename your whole vault** | See every old and new name first. Nothing changes until you agree. |
 | **Undo and restore** | Undo the last bulk rename, or put all original names back. |
-| **Links are kept** | Links to renamed files are updated by Obsidian. |
+| **Links are kept** | Links to renamed files are updated, and your notes read the same as before. |
 | **Never overwrites a file** | If a name is taken, Spaceless asks you, adds a number or skips the file. |
 | **Leaves folders alone if you ask** | Exclude folders, or rename only files or only folders. |
 
@@ -135,6 +135,10 @@ You can also type a full link yourself. `[[My Note]]` finds `My_Note.md` while S
   <img src="images/links.gif" alt="Typing two square brackets, picking a note by its name with spaces, then finding a note in the quick switcher" width="800">
 </p>
 
+When a file is renamed, the text of your notes stays readable. `[[Decision Trees]]` becomes `[[decision_trees|Decision Trees]]`, so a sentence still says "Decision Trees". Links that already have their own text keep it.
+
+Version 1.1.0 and older changed that text to `decision_trees`. To repair those links, click **Run Spaceless again**. You see every link first, and you can turn the repair off. It also changes links that you typed with underscores yourself.
+
 ### Undo and restore
 
 | You want to | Use |
@@ -196,7 +200,7 @@ The file extension, such as `.md`, never changes.
 - **Names without spaces are left alone.** `MyNote` stays `MyNote`, unless you turn on **Lowercase** or the name has characters that **CLI-safe cleanup** removes.
 - **Daily notes can keep their spaces.** Obsidian finds a daily note by its exact name. If your date format has spaces, such as `YYYY-MM-DD dddd`, Spaceless leaves those notes alone. Use a format without spaces to avoid them.
 - **Other plugins may need a new path.** Spaceless updates Obsidian's own settings when it renames your daily notes, templates or attachment folder. If another plugin uses a folder with a space in its name, change the path there yourself or exclude the folder.
-- **Links in your text can show underscores.** When a file is renamed, Obsidian changes `[[My Note]]` to `[[My_Note]]`, and that is what you see in the note. Links you pick from the suggestions do show the name with spaces.
+- **Undo doesn't take back every repaired link.** Links to files that Spaceless renamed go back with those files. Links to files that always had underscores keep their new text.
 - **Links you type by hand need Spaceless.** A link like `[[My Note]]` to `My_Note.md` only works while Spaceless is on. Other programs can't follow it.
 - **An Obsidian update can break the display of names.** Obsidian has no official way to change how names are shown, so Spaceless uses internal parts of the app. If those change, you may see the names on disk until Spaceless is updated.
 - **Some places still show the name on disk.** Spaceless only changes the places listed under [Features](#features), the window title and the list of open tabs.

@@ -68,7 +68,7 @@ export default class SpacelessPlugin extends Plugin {
 			this.registerEvent(vault.on('create', (file) => this.renamer.add(file)));
 			this.registerEvent(vault.on('rename', (file, oldPath) => this.renamer.onRename(file, oldPath)));
 			this.registerEvent(vault.on('delete', (file) => this.renamer.onDelete(file)));
-			this.refreshLinks = resolveShownNames(this, new ShownNames(this.app, this.getDisplayName, (path) => this.names.get(path) !== undefined), (file) => this.renamer.isNew(file));
+			this.refreshLinks = resolveShownNames(this, new ShownNames(this.app, this.getDisplayName, (path) => this.names.get(path) !== undefined), this.getDisplayName, (file) => this.renamer.isNew(file));
 			this.refreshLinks();
 			this.registerEvent(
 				this.app.workspace.on('quit', (tasks) => tasks.addPromise(this.renamer.finish().then(() => this.saveSettings()))),
@@ -81,7 +81,7 @@ export default class SpacelessPlugin extends Plugin {
 			id: 'rename-existing',
 			name: 'Rename existing files and folders',
 			icon: ICON,
-			callback: () => void (this.onboarded ? this.renamer.renameExisting() : this.startOnboarding()),
+			callback: () => void (this.onboarded ? this.renamer.renameExisting(true) : this.startOnboarding()),
 		});
 		this.addCommand({
 			id: 'undo-bulk-rename',
@@ -171,7 +171,7 @@ export default class SpacelessPlugin extends Plugin {
 	private readonly getEditName: GetEditName = (file) =>
 		isIncluded(file, this.settings) ? this.getDisplayName(file.path, baseName(file)) : baseName(file);
 
-	private readonly getDisplayName: GetDisplayName = (path, name) => {
+	readonly getDisplayName: GetDisplayName = (path, name) => {
 		// The graph shows attachments with their extension.
 		const file = this.app.vault.getFileByPath(path);
 		const extension = file && name === file.name ? name.slice(file.basename.length) : '';

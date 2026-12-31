@@ -175,7 +175,7 @@ export class SpacelessSettingTab extends PluginSettingTab {
 
 	private async runAgain(): Promise<void> {
 		await this.save();
-		await this.plugin.renamer.renameExisting();
+		await this.plugin.renamer.renameExisting(true);
 		// The rename can change settings, such as with "Do not show again".
 		this.update();
 	}
