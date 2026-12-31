@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-31
+
 ### Added
 
 - "Run Spaceless again" and the command for existing files can repair links that show a name on disk, such as those changed by earlier versions. The preview lists every link, and the repair can be turned off.
@@ -45,6 +47,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Optional lowercase names.
 - Can be installed on desktop and mobile. On mobile it has only been tested in Obsidian's mobile emulation.
 
-[Unreleased]: https://github.com/Jakub2841/Spaceless/compare/1.1.0...develop
+[Unreleased]: https://github.com/Jakub2841/Spaceless/compare/1.2.0...develop
+[1.2.0]: https://github.com/Jakub2841/Spaceless/compare/1.1.0...1.2.0
 [1.1.0]: https://github.com/Jakub2841/Spaceless/compare/1.0.0...1.1.0
 [1.0.0]: https://github.com/Jakub2841/Spaceless/releases/tag/1.0.0
