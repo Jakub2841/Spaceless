@@ -8,7 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- The window titles for renaming existing files fit on a phone screen.
+- On Android, names that only change in capitals, such as `Notes` to `notes`, are renamed. They gave the message "could not rename" before.
+- On Android, the buttons at the bottom of a window are no longer behind the navigation bar, and stay in sight on phones.
+- The window titles in the onboarding and for renaming existing files fit on a phone screen.
 
 ## [1.2.0] - 2026-12-31
 

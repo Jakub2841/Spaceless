@@ -37,6 +37,7 @@ export class OnboardingModal extends Modal {
 	}
 
 	onOpen(): void {
+		this.modalEl.addClass('spaceless-modal');
 		this.showStep();
 	}
 
@@ -75,7 +76,7 @@ export class OnboardingModal extends Modal {
 	}
 
 	private showScope(): void {
-		this.setTitle('What should Spaceless rename?');
+		this.setTitle('What to rename');
 		this.showRows(['applyTo', 'excludedFolders', 'onCollision', 'showSpaces']);
 		this.showButtons();
 	}

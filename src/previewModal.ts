@@ -39,6 +39,7 @@ export class PreviewModal extends Modal {
 	onOpen(): void {
 		const { contentEl } = this;
 		const { title, description, confirmText, plan, links = [], getNote } = this.options;
+		this.modalEl.addClass('spaceless-modal');
 		this.setTitle(title);
 		contentEl.createEl('p', { text: description });
 		const list = contentEl.createEl('ul', { cls: 'spaceless-preview' });

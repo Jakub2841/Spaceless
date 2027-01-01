@@ -31,6 +31,7 @@ export class TakenModal extends Modal {
 
 	onOpen(): void {
 		const { contentEl } = this;
+		this.modalEl.addClass('spaceless-modal');
 		this.setTitle('This name is already taken');
 		contentEl.createEl('p', { text: 'Rename it with a suffix instead?' });
 		contentEl.createEl('p', { text: `${this.oldName} → ${this.newName}` });

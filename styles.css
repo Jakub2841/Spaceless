@@ -1,3 +1,27 @@
+/* Android draws its navigation bar and keyboard over tall windows, which hides the buttons at the bottom. */
+.is-phone .spaceless-modal {
+	--space-above: calc(var(--safe-area-inset-top) + var(--size-4-2));
+	--space-below: calc(var(--safe-area-inset-bottom) + var(--size-4-2));
+	--dialog-max-height: calc(100vh - var(--space-above) - var(--space-below));
+	margin-top: var(--space-above);
+	margin-bottom: var(--space-below);
+}
+
+/* The buttons stay in sight, so a text box has to scroll further to get above them. */
+.is-phone .spaceless-modal textarea {
+	scroll-margin-bottom: 80px;
+}
+
+/* Keeps the buttons in sight when the window has to scroll. */
+.is-phone .spaceless-modal .setting-item:last-child {
+	position: sticky;
+	bottom: 0;
+	z-index: 1;
+	background-color: var(--modal-background);
+	/* Also covers the empty space below the buttons. */
+	box-shadow: 0 var(--size-4-4) var(--modal-background);
+}
+
 .spaceless-preview {
 	max-height: 50vh;
 	overflow-y: auto;

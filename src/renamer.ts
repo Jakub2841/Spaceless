@@ -1,4 +1,5 @@
 import { debounce, type FileManager, MarkdownView, normalizePath, Notice, type TAbstractFile } from 'obsidian';
+import { Capitals } from './capitals';
 import { findRepairs, repairLinks } from './links';
 import type SpacelessPlugin from './main';
 import { followInObsidianSettings, isDailyNote } from './obsidianSettings';
@@ -28,9 +29,12 @@ export class Renamer {
 	private stopped = false;
 	private work: Promise<unknown> = Promise.resolve();
 	/** The rename Spaceless is doing right now. */
-	private current: { item: PlannedRename; kind: RenameKind } | null = null;
+	private current: { item: PlannedRename; kind: RenameKind; detour?: Detour } | null = null;
+	private readonly capitals: Capitals;
 
-	constructor(private readonly plugin: SpacelessPlugin) {}
+	constructor(private readonly plugin: SpacelessPlugin) {
+		this.capitals = new Capitals(plugin);
+	}
 
 	stop(): void {
 		this.stopped = true;
@@ -65,6 +69,12 @@ export class Renamer {
 	onRename(file: TAbstractFile, oldPath: string): void {
 		const { names, batches, settings } = this.plugin;
 		const current = this.current?.item.file === file ? this.current : null;
+		if (current?.detour) {
+			const { from, via } = current.detour;
+			// Not at its new name yet, or back at the old one.
+			if (file.path === via || file.path === from) return;
+			oldPath = from;
+		}
 		// Read first, because moving forgets the entry of a file with a new name.
 		const originalPath = names.getEntry(oldPath)?.originalPath ?? oldPath;
 		names.move(oldPath, file.path);
@@ -285,7 +295,7 @@ export class Renamer {
 				try {
 					const extension = file.name.slice(from.length);
 					// Fails when something else has this name, so it never overwrites.
-					await this.renameOnDisk(file, normalizePath(`${file.parent?.path ?? ''}/${to}${extension}`));
+					await this.renameOrDetour(file, normalizePath(`${file.parent?.path ?? ''}/${to}${extension}`));
 					count++;
 				} catch (error) {
 					console.error(`Spaceless: could not rename ${file.path}`, error);
@@ -317,6 +327,35 @@ export class Renamer {
 		}
 		await done;
 		return count;
+	}
+
+	/** When storage ignores capitals, `Note` can only become `note` through a temporary name. */
+	private async renameOrDetour(file: TAbstractFile, newPath: string): Promise<void> {
+		const from = file.path;
+		if (!this.current || !(await this.capitals.isSameFile(from, newPath))) {
+			await this.renameOnDisk(file, newPath);
+			return;
+		}
+		const via = await this.freePath(file, newPath);
+		this.current.detour = { from, via };
+		this.capitals.ignoreOldNames();
+		await this.renameOnDisk(file, via);
+		try {
+			await this.renameOnDisk(file, newPath);
+		} catch (error) {
+			await this.renameOnDisk(file, from);
+			throw error;
+		}
+	}
+
+	/** A path next to `path` that nothing uses, with the same extension. */
+	private async freePath(file: TAbstractFile, path: string): Promise<string> {
+		const extension = file.name.slice(baseName(file).length);
+		const start = path.slice(0, path.length - extension.length);
+		for (let number = 1; ; number++) {
+			const free = `${start}_renaming_${number}${extension}`;
+			if (!(await this.plugin.app.vault.adapter.exists(free))) return free;
+		}
 	}
 
 	/**
@@ -353,6 +392,12 @@ export class Renamer {
 function originalName(file: TAbstractFile, originalPath: string): string {
 	const extension = file.name.slice(baseName(file).length);
 	return originalPath.slice(originalPath.lastIndexOf('/') + 1, originalPath.length - extension.length);
+}
+
+/** A rename that goes through the temporary path `via`. */
+interface Detour {
+	from: string;
+	via: string;
 }
 
 interface LinkUpdater {
