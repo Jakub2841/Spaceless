@@ -135,7 +135,7 @@ export class Renamer {
 		}
 
 		const modal = new PreviewModal(app, {
-			title: plan.length > 0 ? 'Rename existing files and folders' : 'Repair links',
+			title: plan.length > 0 ? 'Rename files and folders' : 'Repair links',
 			description:
 				plan.length > 0
 					? `${plan.length} files and folders will be renamed.${keptText} ${LINKS_TEXT}`

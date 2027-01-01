@@ -81,7 +81,7 @@ export class OnboardingModal extends Modal {
 	}
 
 	private showFinish(): void {
-		this.setTitle('Rename the files you already have?');
+		this.setTitle('Rename existing files?');
 		this.contentEl.createEl('p', {
 			text: 'New files and folders are renamed automatically from now on. Spaceless can also rename the ones that are already in this vault. You see all changes first, and you can undo them.',
 		});

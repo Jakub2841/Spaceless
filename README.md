@@ -64,11 +64,11 @@ Hello from my note!
 
 You need Obsidian 1.16.2 or newer.
 
-Spaceless works on desktop. You can also install it on mobile, but there it has only been tested in Obsidian's mobile emulation, not on real phones.
+Spaceless works on desktop and mobile. On mobile, it has been tested on an Android phone, but not yet on iPhones or tablets.
+
+On some Android versions, Obsidian needs access to your files before it can rename anything. If renaming fails, allow file access for Obsidian in the Android settings.
 
 ### From Obsidian
-
-Once Spaceless is listed in the community plugins:
 
 1. Open **Settings → Community plugins** and click **Browse**.
 2. Search for **Spaceless**.
